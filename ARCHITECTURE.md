@@ -1,6 +1,6 @@
 # Picolo Agent Architecture
 
-This document describes the implemented Phase 0 and Phase 1 system. Phase 1 defines the state contract, policy engine, and API tool wrappers; it does not yet run an agent pipeline. There are no LLM calls or LangGraph graph.
+This document is updated with Phase 2 in progress. Current implementation includes the Phase 0 mock APIs, Phase 1 state/policy/tool contracts, plus Phase 2 runtime preparation. Pipeline and LLM components will be added in subsequent commits.
 
 ## System overview
 

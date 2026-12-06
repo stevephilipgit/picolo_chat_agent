@@ -52,6 +52,18 @@ def test_gorgias_endpoints_and_sample_case(client):
     assert client.post("/gorgias/tickets/5001/escalate", json={"reason": "test"}).json()["status"] == "escalated"
 
 
+def test_second_sample_is_stuck_under_cap_without_prior_contacts(client):
+    ticket = client.get("/gorgias/tickets/5020").json()
+    order = client.get("/shopify/orders/1041").json()
+    tracking = client.get("/carrier/tracking/MOCK1041").json()
+    history = client.get("/gorgias/customers/20/tickets").json()
+    assert ticket["order_id"] == 1041
+    assert order["tracking_status"] == tracking["status"] == "stuck"
+    assert int(order["total_price_cents"]) < 10_000
+    assert history == [ticket]
+    assert not [message for message in ticket["messages"][:-1] if message["from"] == "support"]
+
+
 def test_policy_endpoints(client):
     names = {item["name"] for item in client.get("/policies").json()}
     assert names == {"shipping", "refunds", "returns", "damaged_items", "cancellation", "escalation"}

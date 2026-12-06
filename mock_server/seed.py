@@ -54,6 +54,34 @@ def seed_database(path: str | None = None) -> None:
         sample = {"id": 5001, "customer_id": 1, "email": customers[0]["email"], "order_id": 1001,
                   "subject": "My package has not moved and I want a refund", "status": "open", "messages": messages}
         db.execute("INSERT INTO tickets VALUES (?, ?, ?)", (5001, 1, json.dumps(sample)))
+        sample_two_order_id = 1041
+        sample_two_order = {
+            "id": sample_two_order_id, "customer_id": 20, "email": customers[19]["email"],
+            "created_at": (now - timedelta(days=8)).isoformat(), "total_price_cents": 7500,
+            "currency": "USD", "financial_status": "paid", "fulfillment_status": "fulfilled",
+            "tracking_number": f"MOCK{sample_two_order_id}", "tracking_status": "stuck",
+        }
+        db.execute("INSERT INTO orders VALUES (?, ?, ?)",
+                   (sample_two_order_id, 20, json.dumps(sample_two_order)))
+        sample_two_tracking = {
+            "tracking_number": f"MOCK{sample_two_order_id}", "status": "stuck",
+            "events": [
+                {"status": "label_created", "message": "Shipment information received",
+                 "timestamp": (now - timedelta(days=8)).isoformat()},
+                {"status": "in_transit", "message": "Departed regional facility",
+                 "timestamp": (now - timedelta(days=8)).isoformat()},
+            ],
+        }
+        db.execute("INSERT INTO tracking VALUES (?, ?)",
+                   (sample_two_tracking["tracking_number"], json.dumps(sample_two_tracking)))
+        sample_two = {
+            "id": 5020, "customer_id": 20, "email": customers[19]["email"],
+            "order_id": sample_two_order_id, "subject": "My order is stuck; I want a refund",
+            "status": "open",
+            "messages": [{"from": "customer", "body": "My tracking has not moved. I want a refund.",
+                          "created_at": now.isoformat()}],
+        }
+        db.execute("INSERT INTO tickets VALUES (?, ?, ?)", (5020, 20, json.dumps(sample_two)))
         for ticket_id, customer_id, order_id, email, subject in [
             (5011, 2, 1036, "mismatch@example.com", "Order email mismatch"),
             (5012, 3, None, customers[2]["email"], "Missing order id"),

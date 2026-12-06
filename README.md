@@ -34,14 +34,19 @@ API: http://localhost:8000; docs: http://localhost:8000/docs. SQLite defaults to
 | Scenario | Count | Example |
 |---|---:|---|
 | in_transit | 8 | MOCK1005 |
-| stuck | 8 | MOCK1001 |
+| stuck | 9 | MOCK1001 (sample 1), MOCK1041 (sample 2) |
 | lost | 8 | MOCK1002 |
 | delivered_disputed | 8 | MOCK1003 |
 | returned_to_sender | 8 | MOCK1004 |
 | Sample | Ticket 5001 | 14-day-old stuck order 1001, two prior support replies, refund demand |
+| Sample 2 | Ticket 5020 | 8-day-old stuck order 1041, no prior contacts, $75 total, refund demand |
 | Edge fixtures | Tickets 5011/5012, orders 1037/1038 | Email mismatch, missing order ID, high-value and refunded order; customer 4 has 3 prior refunds |
 
 Run tests with pytest.
+
+## Python versions
+
+Docker uses Python 3.12 (python:3.12-slim). The development environment available while building this repository used Python 3.11.9; Phase 0/1 tests passed there. No code incompatibility is known, but Docker/Python 3.12 could not be run locally in that environment. Phase 2 dependency compatibility is checked during installation and test runs.
 
 See ARCHITECTURE.md for the system architecture and Mermaid diagrams. Keep its component descriptions and diagrams synchronized with future architectural changes.
 

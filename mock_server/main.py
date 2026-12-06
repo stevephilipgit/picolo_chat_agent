@@ -1,4 +1,7 @@
 from pathlib import Path
+from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator
+
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import PlainTextResponse
 
@@ -7,15 +10,18 @@ from mock_server.seed import seed_database
 from mock_server.routers import carrier, gorgias, shopify
 
 POLICY_DIR = Path(__file__).parent / "data" / "policies"
-app = FastAPI(title="Picolo Agent Phase 0 Mock APIs", version="0.1.0")
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    seed_database(database_path())
+    yield
+
+
+app = FastAPI(title="Picolo Agent Mock APIs", version="0.2.0", lifespan=lifespan)
 app.include_router(shopify.router)
 app.include_router(carrier.router)
 app.include_router(gorgias.router)
-
-
-@app.on_event("startup")
-def startup() -> None:
-    seed_database(database_path())
 
 
 @app.get("/policies", tags=["Policies"])
