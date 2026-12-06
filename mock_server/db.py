@@ -1,8 +1,9 @@
 import json
 import os
 import sqlite3
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from dotenv import load_dotenv
 
@@ -13,12 +14,17 @@ def database_path() -> str:
     return os.getenv("DATABASE_PATH", "./data/picolo.db")
 
 
-def connect(path: str | None = None) -> sqlite3.Connection:
+@contextmanager
+def connect(path: str | None = None) -> Iterator[sqlite3.Connection]:
     resolved = path or database_path()
     Path(resolved).parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(resolved)
     db.row_factory = sqlite3.Row
-    return db
+    try:
+        with db:
+            yield db
+    finally:
+        db.close()
 
 
 def init_db(path: str | None = None) -> None:

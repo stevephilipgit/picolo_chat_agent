@@ -1,4 +1,7 @@
 from datetime import datetime, timezone
+from decimal import Decimal
+from pathlib import Path
+import tempfile
 
 import pytest
 
@@ -60,6 +63,32 @@ def test_sample_ticket_expected_resolution_is_explicit():
     # SHIP-2 would recommend a replacement; ESC-5 takes priority after two prior contacts.
     result = run(ev(tracking_status="stuck", days_since_scan=8, prior_same_issue_contacts=2),
                  classify("refund"))
+    assert result.resolution == Resolution.escalate
+    assert result.rule_ids == ["ESC-5"]
+
+
+def test_seeded_sample_ticket_expected_resolution():
+    from fastapi.testclient import TestClient
+    from mock_server.main import app
+    from mock_server.seed import seed_database
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        database = Path(temp_dir) / "seed.db"
+        seed_database(str(database))
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setenv("DATABASE_PATH", str(database))
+            with TestClient(app) as client:
+                ticket = client.get("/gorgias/tickets/5001").json()
+                order = client.get(f"/shopify/orders/{ticket['order_id']}").json()
+                tracking = client.get(f"/carrier/tracking/{order['tracking_number']}").json()
+        contacts = sum(message["from"] == "support" for message in ticket["messages"])
+        cents = int(Decimal(order["total_price"]) * 100)
+        result = run(ev(ticket_email=ticket["email"], order_email=order["email"],
+                        identity_verified=True, tracking_status=tracking["status"],
+                        days_since_scan=8, order_total_cents=cents,
+                        prior_same_issue_contacts=contacts),
+                     classify("refund", order_id=order["id"]))
+    # Two past support contacts hit ESC-5, as stated in the written policy.
     assert result.resolution == Resolution.escalate
     assert result.rule_ids == ["ESC-5"]
 
@@ -155,3 +184,15 @@ def test_engine_has_no_network_or_llm_imports():
         if isinstance(node, ast.ImportFrom) and node.module
     }
     assert not imports.intersection({"httpx", "requests", "openai", "langchain", "langgraph"})
+
+
+def test_policy_rule_references_exist_in_markdown():
+    import re
+
+    project = Path(__file__).parents[1]
+    source_ids = set(re.findall(r"\b[A-Z]{3,4}-\d+\b",
+                                (project / "agent" / "policy_engine.py").read_text(encoding="utf-8")))
+    policy_ids = set()
+    for path in (project / "mock_server" / "data" / "policies").glob("*.md"):
+        policy_ids.update(re.findall(r"\b[A-Z]{3,4}-\d+\b", path.read_text(encoding="utf-8")))
+    assert source_ids <= policy_ids

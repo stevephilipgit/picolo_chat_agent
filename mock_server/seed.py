@@ -21,7 +21,7 @@ def seed_database(path: str | None = None) -> None:
             db.execute("INSERT INTO customers VALUES (?, ?)", (i, json.dumps(customer)))
         for i in range(40):
             customer_id = i % 20 + 1
-            scenario = "stuck" if i == 0 else SCENARIOS[(i - 1) % len(SCENARIOS)]
+            scenario = "stuck" if i == 0 else SCENARIOS[(i + 1) % len(SCENARIOS)]
             order_id = 1001 + i
             age = 14 if i == 0 else rng.randint(1, 70)
             email = customers[customer_id - 1]["email"]
