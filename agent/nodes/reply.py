@@ -5,7 +5,7 @@ from agent.state import AgentState, ReplyState
 
 def reply(state: AgentState, services: NodeServices) -> dict:
     if state.decision is None:
-        draft = "We’re reviewing your request and will follow up with you as soon as possible."
+        draft = "We're reviewing your request and will follow up with you as soon as possible."
     else:
         prior_contacts = sum(1 for message in state.ticket.raw.get("messages", [])
                              if message.get("from") == "support")

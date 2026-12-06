@@ -35,6 +35,7 @@ def init_db(path: str | None = None) -> None:
         CREATE TABLE IF NOT EXISTS tickets (id INTEGER PRIMARY KEY, customer_id INTEGER, data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS tracking (tracking_number TEXT PRIMARY KEY, data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS idempotency (key TEXT PRIMARY KEY, response TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS approvals (id INTEGER PRIMARY KEY, ticket_id INTEGER, status TEXT, approved_at TEXT, rejected_at TEXT);
         """)
 
 

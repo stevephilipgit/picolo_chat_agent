@@ -1,17 +1,22 @@
 """LangGraph wiring for the ticket resolution pipeline."""
 
-import hashlib
+import os
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
 from langgraph.checkpoint.sqlite import SqliteSaver
+from langgraph.errors import GraphBubbleUp
 from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command
 
+from agent.approvals import ApprovalStore
+from agent.idempotency import make_idempotency_key
 from agent.llm import AnthropicLLM, FakeLLM, LLM, ModelSettings
 from agent.nodes import act as act_node
 from agent.nodes import audit as audit_node
+from agent.nodes import approval as approval_node
 from agent.nodes import classify as classify_node
 from agent.nodes import decide as decide_node
 from agent.nodes import guardrail as guardrail_node
@@ -31,8 +36,7 @@ from agent.tools.read import ReadTools
 
 
 def idempotency_key(ticket_id: int, action: str) -> str:
-    digest = hashlib.sha256(f"{ticket_id}:{action}".encode("utf-8")).hexdigest()[:20]
-    return f"ticket-{ticket_id}-{digest}"
+    return make_idempotency_key(ticket_id, action)
 
 
 def initial_state(ticket: dict[str, Any]) -> AgentState:
@@ -71,15 +75,18 @@ class GraphRuntime:
         self._connection = sqlite3.connect(str(path), check_same_thread=False)
         self.checkpointer = SqliteSaver(self._connection)
         self.checkpointer.setup()
+        self.approval_store = ApprovalStore(str(path))
         if services is None:
             client = ApiClient(api_base_url)
             services = NodeServices(
                 llm=llm or default_llm(),
                 read_tools=ReadTools(client),
                 settings=ModelSettings.from_env(),
+                confidence_threshold=float(os.getenv("CONFIDENCE_THRESHOLD", "0.80")),
             )
+        services.approval_store = self.approval_store
         self.services = services
-        self.graph = build_graph(services, self.checkpointer)
+        self.graph = build_graph(services, self.checkpointer, self.approval_store)
 
     def close(self) -> None:
         self.services.read_tools.client.close()
@@ -88,8 +95,23 @@ class GraphRuntime:
     def process(self, ticket: dict[str, Any]) -> AgentState:
         ticket_id = int(ticket["id"])
         config = {"configurable": {"thread_id": str(ticket_id)}}
+        snapshot = self.graph.get_state(config)
+        if snapshot.next:
+            value = snapshot.values
+            return value if isinstance(value, AgentState) else AgentState.model_validate(value)
         result = self.graph.invoke(initial_state(ticket), config)
-        return result if isinstance(result, AgentState) else AgentState.model_validate(result)
+        if isinstance(result, AgentState):
+            return result
+        state_values = {key: value for key, value in result.items() if key in AgentState.model_fields}
+        return AgentState.model_validate(state_values)
+
+    def resume_approval(self, ticket_id: int, payload: dict[str, Any]) -> AgentState:
+        config = {"configurable": {"thread_id": str(ticket_id)}}
+        result = self.graph.invoke(Command(resume=payload), config)
+        if isinstance(result, AgentState):
+            return result
+        state_values = {key: value for key, value in result.items() if key in AgentState.model_fields}
+        return AgentState.model_validate(state_values)
 
     def trace(self, ticket_id: int) -> list[AuditEntry]:
         config = {"configurable": {"thread_id": str(ticket_id)}}
@@ -101,12 +123,17 @@ class GraphRuntime:
         return state.audit
 
 
-def build_graph(services: NodeServices, checkpointer: SqliteSaver):
+def build_graph(services: NodeServices, checkpointer: SqliteSaver,
+                approval_store: ApprovalStore | None = None):
+    if approval_store is not None:
+        services.approval_store = approval_store
     builder = StateGraph(AgentState)
 
     def safe(name: str, function: Callable[[], dict]) -> dict:
         try:
             return function()
+        except GraphBubbleUp:
+            raise
         except Exception as error:
             return _escalation_update(name, error)
 
@@ -127,6 +154,19 @@ def build_graph(services: NodeServices, checkpointer: SqliteSaver):
     builder.add_node("reply", lambda state: safe("reply", lambda: reply_node.reply(state, services)))
     builder.add_node("audit", lambda state: safe("audit", lambda: audit_node.audit(state)))
     builder.add_node("failure_escalate", lambda state: _failure_escalation_node(state))
+    builder.add_node("await_approval", lambda state: safe(
+        "await_approval", lambda: approval_node.await_approval(state, services),
+    ))
+    builder.add_node("approval_revalidate", lambda state: safe(
+        "approval_revalidate",
+        lambda: approval_node.revalidate_approval(state, services, datetime.now(timezone.utc)),
+    ))
+    builder.add_node("approval_rejected", lambda state: safe(
+        "approval_rejected", lambda: approval_node.reject_approval(state),
+    ))
+    builder.add_node("approval_invalidated", lambda state: safe(
+        "approval_invalidated", lambda: approval_node.invalidate_approval(state, services),
+    ))
 
     builder.add_edge(START, "ingest")
     _edge_or_escalate(builder, "ingest", "classify")
@@ -138,9 +178,26 @@ def build_graph(services: NodeServices, checkpointer: SqliteSaver):
     _edge_or_escalate(builder, "decide", "guardrail")
     builder.add_conditional_edges(
         "guardrail",
-        lambda state: "failure" if state.errors else ("act" if state.guardrail and state.guardrail.passed else "reply"),
-        {"failure": "failure_escalate", "act": "act", "reply": "reply"},
+        lambda state: (
+            "failure" if state.errors else
+            "act" if state.guardrail and state.guardrail.passed else
+            "approval" if state.guardrail and state.guardrail.approval_required else
+            "reply"
+        ),
+        {"failure": "failure_escalate", "act": "act", "approval": "await_approval", "reply": "reply"},
     )
+    builder.add_conditional_edges(
+        "await_approval",
+        lambda state: "failure" if state.errors else state.approval.status,
+        {"failure": "failure_escalate", "approved": "approval_revalidate", "rejected": "approval_rejected"},
+    )
+    builder.add_conditional_edges(
+        "approval_revalidate",
+        lambda state: "failure" if state.errors else ("act" if state.guardrail and state.guardrail.passed else "invalidated"),
+        {"failure": "failure_escalate", "act": "act", "invalidated": "approval_invalidated"},
+    )
+    builder.add_edge("approval_rejected", "audit")
+    builder.add_edge("approval_invalidated", "audit")
     _edge_or_escalate(builder, "act", "reply")
     _edge_or_escalate(builder, "reply", "audit")
     builder.add_edge("audit", END)
@@ -157,6 +214,8 @@ def _edge_or_escalate(builder: StateGraph, node: str, next_node: str) -> None:
 
 
 def _key_for(state: AgentState) -> str:
+    if state.guardrail and state.guardrail.idempotency_key:
+        return state.guardrail.idempotency_key
     ticket_id = int(state.ticket.raw["id"])
     action = state.decision.resolution.value if state.decision else "none"
     return idempotency_key(ticket_id, action)

@@ -191,8 +191,25 @@ def test_policy_rule_references_exist_in_markdown():
 
     project = Path(__file__).parents[1]
     source_ids = set(re.findall(r"\b[A-Z]{3,4}-\d+\b",
-                                (project / "agent" / "policy_engine.py").read_text(encoding="utf-8")))
+                            (project / "agent" / "policy_engine.py").read_text(encoding="utf-8")))
     policy_ids = set()
     for path in (project / "mock_server" / "data" / "policies").glob("*.md"):
         policy_ids.update(re.findall(r"\b[A-Z]{3,4}-\d+\b", path.read_text(encoding="utf-8")))
     assert source_ids <= policy_ids
+
+
+def test_sample2_replacement_hardcoded_from_policy():
+    # SHIP-1/SHIP-2: stuck shipment under auto-approval cap recommends replacement
+    evidence = PolicyEvidence(
+        ticket_email="customer@example.com", order_email="customer@example.com",
+        identity_verified=True, tracking_status="stuck", days_since_scan=8,
+        order_total_cents=5000, fulfillment_status="fulfilled", financial_status="paid",
+        past_refund_count=0, prior_same_issue_contacts=0,
+    )
+    classification = Classification(intents=["refund"], order_id=1001)
+    result = evaluate_policy(evidence, classification, now=NOW)
+    # Policy hardcodes replacement as the action for stuck shipments under the cap
+    assert result.resolution == Resolution.replace
+    assert "SHIP-1" in result.rule_ids or "SHIP-2" in result.rule_ids
+    # The resolution should not be refund even though customer requested it
+    assert result.resolution != Resolution.refund

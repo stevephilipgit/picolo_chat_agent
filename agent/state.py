@@ -65,6 +65,8 @@ class GuardrailResult(BaseModel):
     passed: bool
     blocked_reason: str | None = None
     needs_human: bool = False
+    approval_required: bool = False
+    idempotency_key: str | None = None
 
 
 class ActionResult(BaseModel):
@@ -76,6 +78,13 @@ class ActionResult(BaseModel):
 class ReplyState(BaseModel):
     draft: str | None = None
     linter_passed: bool | None = None
+
+
+class ApprovalState(BaseModel):
+    approval_id: str | None = None
+    status: str | None = None
+    approver: str | None = None
+    timestamp: datetime | None = None
 
 
 class AuditEntry(BaseModel):
@@ -98,5 +107,6 @@ class AgentState(BaseModel):
     guardrail: GuardrailResult | None = None
     action_result: ActionResult = Field(default_factory=ActionResult)
     reply: ReplyState = Field(default_factory=ReplyState)
+    approval: ApprovalState = Field(default_factory=ApprovalState)
     audit: list[AuditEntry] = Field(default_factory=list)
     errors: list[str] = Field(default_factory=list)

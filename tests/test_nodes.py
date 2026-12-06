@@ -206,3 +206,14 @@ def test_only_act_node_imports_write_tools():
                for node in ast.walk(tree)):
             importing.append(source.name)
     assert importing == ["act.py"]
+
+
+def test_reply_linter_blocks_internal_info():
+    from agent.nodes.linter import lint_reply_draft
+    passed, issues, rule_ids = lint_reply_draft("Thanks for your patience, we'll look into ESC-3 and fraud signals.")
+    assert passed is False
+    assert any("Rule IDs" in i for i in issues)
+    passed2, issues2, rule_ids2 = lint_reply_draft("We've processed your replacement request.")
+    assert passed2 is True
+    assert len(issues2) == 0
+

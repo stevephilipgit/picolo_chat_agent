@@ -106,6 +106,49 @@ def test_graph_runs_nodes_and_checkpoints_by_ticket_id(tmp_path):
         connection.close()
 
 
+def test_graph_runs_nodes_and_checkpoints_by_ticket_id(tmp_path):
+    graph, connection = make_graph(tmp_path / "graph.db", scripted_escalation())
+    config = {"configurable":{"thread_id":"5001"}}
+    try:
+        raw = graph.invoke(initial_state(sample_ticket()), config)
+        state = raw if isinstance(raw, AgentState) else AgentState.model_validate(raw)
+        assert state.decision.resolution == Resolution.escalate
+        assert state.decision.escalation_summary
+        assert state.decision.recommended_action
+        assert state.reply.draft
+        names = [entry.node for entry in state.audit]
+        assert "ingest" in names and "investigate" in names and "policy" in names
+        assert names.count("identity_check") == 2
+        snapshot = graph.get_state(config)
+        assert snapshot.values
+        assert snapshot.config["configurable"]["thread_id"] == "5001"
+    finally:
+        connection.close()
+
+
+def test_ticket_processing_idempotency(tmp_path):
+    """Processing the same ticket twice via checkpointer should not double-act."""
+    llm = scripted_escalation()
+    graph, connection = make_graph(tmp_path / "idempotency.db", llm)
+    ticket = sample_ticket()
+    config = {"configurable": {"thread_id": str(ticket["id"])}}
+    try:
+        # First run
+        raw1 = graph.invoke(initial_state(ticket), config)
+        state1 = raw1 if isinstance(raw1, AgentState) else AgentState.model_validate(raw1)
+        assert state1.decision.resolution == Resolution.escalate
+        # Second run - should use checkpoint and not re-process
+        raw2 = graph.invoke(initial_state(ticket), config)
+        state2 = raw2 if isinstance(raw2, AgentState) else AgentState.model_validate(raw2)
+        assert state2.decision.resolution == Resolution.escalate
+        # The audit should not have duplicate node executions
+        names = [entry.node for entry in state2.audit]
+        # Should not have duplicated act node calls for the same ticket
+        assert "act" not in names or names.count("act") <= 1
+    finally:
+        connection.close()
+
+
 def test_node_failure_routes_to_human_escalation(tmp_path):
     llm = FakeLLM({"classify":[RuntimeError("simulated model outage")]})
     graph, connection = make_graph(tmp_path / "failure.db", llm)

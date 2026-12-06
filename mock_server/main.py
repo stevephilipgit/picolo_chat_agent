@@ -7,7 +7,7 @@ from fastapi.responses import PlainTextResponse
 
 from mock_server.db import database_path
 from mock_server.seed import seed_database
-from mock_server.routers import carrier, gorgias, shopify
+from mock_server.routers import carrier, gorgias, shopify, tickets, approvals
 
 POLICY_DIR = Path(__file__).parent / "data" / "policies"
 

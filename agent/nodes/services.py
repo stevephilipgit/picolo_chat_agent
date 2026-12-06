@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from typing import Any
 
 from agent.llm import LLM, ModelSettings
 from agent.tools.read import ReadTools
@@ -11,3 +12,5 @@ class NodeServices:
     settings: ModelSettings
     investigation_timeout_seconds: float = 30.0
     investigation_max_tool_calls: int = 8
+    confidence_threshold: float = 0.8
+    approval_store: Any | None = None
