@@ -43,6 +43,8 @@ API: http://localhost:8000; docs: http://localhost:8000/docs. SQLite defaults to
 
 Run tests with pytest.
 
+See ARCHITECTURE.md for the system architecture and Mermaid diagrams. Keep its component descriptions and diagrams synchronized with future architectural changes.
+
 ## Phase 1 state flow
 
 ```mermaid
