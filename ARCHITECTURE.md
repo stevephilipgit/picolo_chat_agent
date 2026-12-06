@@ -1,6 +1,6 @@
 # Picolo Agent Architecture
 
-This document is updated with Phase 2 in progress. Current implementation includes the Phase 0 mock APIs, Phase 1 state/policy/tool contracts, and the Phase 2 Anthropic/FakeLLM layer. Pipeline nodes and graph are being added in subsequent commits.
+This document is updated with Phase 2 in progress. Current implementation includes the Phase 0 mock APIs, Phase 1 state/policy/tool contracts, the Phase 2 Anthropic/FakeLLM layer, and individually tested pipeline nodes. The graph/checkpointer wiring is the next milestone.
 
 ## System overview
 
@@ -35,11 +35,12 @@ flowchart LR
     ReadTools -->|"GET"| API
     WriteTools -->|"POST + idempotency key"| API
 
-    subgraph Pipeline["Future pipeline contract; no graph implemented"]
+    subgraph Pipeline["Phase 2 node flow; graph wiring pending"]
         Ticket["Ticket raw + normalized"] --> Classification["Classification"]
         Classification --> Identity["Identity verification"]
-        Identity --> Evidence["Evidence collection"]
-        Evidence --> Policy["Deterministic policy engine"]
+        Identity --> Evidence["Read-only investigation"]
+        Evidence --> Identity2["Identity recheck"]
+        Identity2 --> Policy["Deterministic policy engine"]
         Policy --> Decision["Decision + guardrail"]
         Decision --> Gate["Action gate"]
         Gate --> Action["Write action"]
@@ -51,15 +52,15 @@ flowchart LR
         Gate -.-> Audit
     end
 
-    ReadTools -. "future evidence access" .-> Evidence
-    LLM -. "future structured model calls" .-> Classification
-    LLM -. "future decision and reply calls" .-> Decision
-    LLM -. "future investigation tool selection" .-> Evidence
+    ReadTools -. "read calls" .-> Evidence
+    LLM -. "classify" .-> Classification
+    LLM -. "decide and draft" .-> Decision
+    LLM -. "tool selection" .-> Evidence
     Policy -->|"PolicyResult"| Decision
     Action -->|"ActionResult"| Gate
 ```
 
-The pipeline section is still a proposed flow. The LLM adapter exists but no nodes or graph currently call it.
+The node functions exist and have unit tests, but the flow is not yet compiled or invoked as a graph. Identity is checked once before investigation and rechecked against fetched order evidence afterward.
 
 ## Components
 
@@ -73,6 +74,7 @@ The pipeline section is still a proposed flow. The LLM adapter exists but no nod
 | Write tools | Typed HTTP operations for refunds, replacements, cancellation, escalation, and replies | agent/tools/write.py |
 | HTTP transport | Shared HTTPX client, timeout, retry/backoff behavior, and typed API errors | agent/tools/client.py |
 | LLM adapter | Anthropic structured tool outputs, model configuration, usage/latency records, and scripted FakeLLM | agent/llm.py, .env.example |
+| Pipeline nodes | Ticket normalization, classification, identity checks, read-only investigation, policy evaluation, decision, guardrail, write, reply, and audit nodes | agent/nodes/ |
 
 ## AgentState field ownership
 

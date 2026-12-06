@@ -50,6 +50,8 @@ class Order(BaseModel):
     currency: str = "USD"
     financial_status: str
     fulfillment_status: str
+    tracking_number: str | None = None
+    tracking_status: str | None = None
     fulfillments: list[Fulfillment] = Field(default_factory=list)
 
 
@@ -77,6 +79,8 @@ class Decision(BaseModel):
     evidence_refs: list[str] = Field(default_factory=list)
     policy_rules: list[str] = Field(default_factory=list)
     rationale: str = ""
+    escalation_summary: str | None = None
+    recommended_action: str | None = None
 
 
 class Action(BaseModel):

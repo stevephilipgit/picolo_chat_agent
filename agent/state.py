@@ -28,7 +28,7 @@ class Classification(BaseModel):
 
 
 class IdentityEvidence(BaseModel):
-    verified: bool
+    verified: bool | None
     reason: str
 
 
@@ -38,13 +38,19 @@ class PolicyChunk(BaseModel):
     text: str
 
 
+class EvidenceFact(BaseModel):
+    source_ref: str
+    value: Any
+
+
 class EvidenceBundle(BaseModel):
-    customer: dict[str, Any] | None = None
-    orders: list[dict[str, Any]] = Field(default_factory=list)
-    fulfillment: dict[str, Any] | None = None
-    tracking: dict[str, Any] | None = None
-    past_tickets: list[dict[str, Any]] = Field(default_factory=list)
+    customer: EvidenceFact | None = None
+    orders: list[EvidenceFact] = Field(default_factory=list)
+    fulfillment: EvidenceFact | None = None
+    tracking: EvidenceFact | None = None
+    past_tickets: list[EvidenceFact] = Field(default_factory=list)
     policy_chunks: list[PolicyChunk] = Field(default_factory=list)
+    resolved_order_id: int | None = None
 
 
 class PolicyResult(BaseModel):

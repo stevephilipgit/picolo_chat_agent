@@ -96,7 +96,11 @@ class AnthropicLLM:
         except ImportError as error:
             raise LLMCallError("Install the pinned anthropic dependency to use real model calls.") from error
         self._sdk = anthropic
-        self._client = anthropic.Anthropic(api_key=api_key or os.getenv("ANTHROPIC_API_KEY"))
+        request_timeout = float(os.getenv("LLM_REQUEST_TIMEOUT_SECONDS", "20"))
+        self._client = anthropic.Anthropic(
+            api_key=api_key or os.getenv("ANTHROPIC_API_KEY"),
+            timeout=request_timeout,
+        )
         self.usage: list[LLMUsage] = []
         self._usage_lock = Lock()
 
