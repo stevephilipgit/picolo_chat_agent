@@ -260,11 +260,12 @@ class GroqLLM:
         self._timeout = float(os.getenv("LLM_REQUEST_TIMEOUT_SECONDS", "20"))
         self._max_retries = int(os.getenv("LLM_MAX_RETRIES", "5"))
         self._backoff_factor = float(os.getenv("LLM_BACKOFF_FACTOR", "2"))
-        self._client = openai.AzureOpenAI(
+        self._client = openai.OpenAI(
             api_key=self._api_key,
             base_url="https://api.groq.com/openai/v1",
             timeout=self._timeout,
         )
+        self.calls: list[dict[str, Any]] = []
         self.usage: list[LLMUsage] = []
         self._usage_lock = Lock()
 
