@@ -1,6 +1,6 @@
 # Picolo Agent Architecture
 
-This document is updated with Phase 2 in progress. Current implementation includes the Phase 0 mock APIs, Phase 1 state/policy/tool contracts, the Phase 2 Anthropic/FakeLLM layer, and individually tested pipeline nodes. The graph/checkpointer wiring is the next milestone.
+This document is updated with Phase 2 in progress. Current implementation includes the Phase 0 mock APIs, Phase 1 state/policy/tool contracts, the Phase 2 Anthropic/FakeLLM layer, individually tested pipeline nodes, and a compiled LangGraph with SQLite checkpointing. Approval and API routes are the next milestones.
 
 ## System overview
 
@@ -35,7 +35,7 @@ flowchart LR
     ReadTools -->|"GET"| API
     WriteTools -->|"POST + idempotency key"| API
 
-    subgraph Pipeline["Phase 2 node flow; graph wiring pending"]
+    subgraph Pipeline["LangGraph pipeline"]
         Ticket["Ticket raw + normalized"] --> Classification["Classification"]
         Classification --> Identity["Identity verification"]
         Identity --> Evidence["Read-only investigation"]
@@ -45,12 +45,18 @@ flowchart LR
         Decision --> Gate["Action gate"]
         Gate --> Action["Write action"]
         Gate --> Reply["Reply"]
+        Identity --> Evidence["Read-only investigation"]
+        Evidence --> Identity2["Identity recheck"]
+        Identity2 --> Policy
         Ticket -.-> Audit["Audit entries + errors"]
         Classification -.-> Audit
         Evidence -.-> Audit
         Policy -.-> Audit
         Gate -.-> Audit
     end
+
+    Checkpoint[("SQLite LangGraph checkpoint")]
+    Pipeline -. "thread_id = ticket_id" .-> Checkpoint
 
     ReadTools -. "read calls" .-> Evidence
     LLM -. "classify" .-> Classification
@@ -60,7 +66,7 @@ flowchart LR
     Action -->|"ActionResult"| Gate
 ```
 
-The node functions exist and have unit tests, but the flow is not yet compiled or invoked as a graph. Identity is checked once before investigation and rechecked against fetched order evidence afterward.
+The graph is compiled and invoked with thread_id equal to ticket_id. Each node failure routes to failure_escalate, records an error and audit entry, and ends without writing. Identity is checked once before investigation and rechecked against fetched order evidence afterward.
 
 ## Components
 
@@ -75,6 +81,7 @@ The node functions exist and have unit tests, but the flow is not yet compiled o
 | HTTP transport | Shared HTTPX client, timeout, retry/backoff behavior, and typed API errors | agent/tools/client.py |
 | LLM adapter | Anthropic structured tool outputs, model configuration, usage/latency records, and scripted FakeLLM | agent/llm.py, .env.example |
 | Pipeline nodes | Ticket normalization, classification, identity checks, read-only investigation, policy evaluation, decision, guardrail, write, reply, and audit nodes | agent/nodes/ |
+| Graph runtime | Compiles the node graph and persists per-ticket execution state using SqliteSaver | agent/graph.py |
 
 ## AgentState field ownership
 
