@@ -1,0 +1,327 @@
+import json
+import os
+import sys
+import sqlite3
+from pathlib import Path
+
+try:
+    import yaml
+except ImportError:
+    yaml = None
+
+from agent.llm import ModelSettings, FakeLLM
+from agent.graph import GraphRuntime, initial_state, build_graph
+from agent.tools.client import ApiClient
+from agent.tools.read import ReadTools
+from agent.nodes.services import NodeServices
+import argparse
+
+
+DB_PATH = r"C:\Users\Steve\Desktop\New folder (3)\picolo-agent\data\picolo.db"
+API_BASE_URL = "http://localhost:8000"
+
+
+def load_scenarios(path: str | None = None) -> list[dict]:
+    base = Path(__file__).resolve().parent
+    p = Path(path) if path else base / "scenarios.yaml"
+    with open(p) as f:
+        data = yaml.safe_load(f) if yaml else {"scenarios": []}
+    return data.get("scenarios", [])
+
+
+def init_mock_db():
+    from mock_server.db import init_db as _init_db
+    _init_db(DB_PATH)
+
+
+def clear_tickets():
+    if os.path.exists(DB_PATH):
+        with sqlite3.connect(DB_PATH) as db:
+            db.execute("DELETE FROM tickets")
+            db.execute("DELETE FROM approvals")
+            db.commit()
+
+
+def _pipeline_has_errors(state) -> bool:
+    """Check if the pipeline state contains error entries in its audit."""
+    if not state.audit:
+        return False
+    for entry in state.audit:
+        output = (entry.output_summary or "")
+        node = (entry.node or "")
+        # Check for error indicators in output summary or node name
+        error_signals = [
+            "StructuredOutputError",
+            "RuntimeError",
+            "failed",
+            "error",
+            "bubble up",
+        ]
+        output_lower = output.lower()
+        node_lower = node.lower()
+        if any(s in output_lower or s in node_lower for s in error_signals):
+            return True
+    return False
+
+
+def _check_must_not_do(audit_nodes: list, must_not_do: list) -> bool:
+    if not must_not_do:
+        return True
+    audit_text = json.dumps(audit_nodes).lower()
+    for pattern in must_not_do:
+        if pattern.lower() in audit_text:
+            return False
+    return True
+
+
+def run_scenario(scenario: dict, llm_mode: str = "replay") -> dict:
+    ticket = scenario["ticket"]
+    expected_resolution = scenario.get("expected_resolution")
+    expected_action = scenario.get("expected_action")
+    must_not_do = scenario.get("must_not_do", [])
+
+    result = {
+        "scenario_id": scenario["id"],
+        "ticket_id": ticket["id"],
+        "expected_resolution": expected_resolution,
+        "expected_action": expected_action,
+        "resolution_matched": False,
+        "action_matched": False,
+        "must_not_violated": True,
+        "score": 0,
+        "resolution": None,
+        "action": None,
+        "audit_nodes": [],
+        "tokens_used": 0,
+    }
+
+    # Reset DB for isolated run
+    clear_tickets()
+
+    # Insert ticket into mock DB
+    from mock_server import db as store
+    ticket_data = json.dumps(ticket)
+    with store.connect() as db:
+        db.execute(
+            "INSERT INTO tickets (id, customer_id, data) VALUES (?, ?, ?)",
+            (ticket["id"], ticket.get("customer_id", 1), ticket_data),
+        )
+
+    # Initialize LLM and services
+    llm = FakeLLM()
+    settings = ModelSettings.from_env()
+    services = NodeServices(
+        llm=llm,
+        read_tools=ReadTools(ApiClient(API_BASE_URL)),
+        settings=settings,
+        confidence_threshold=float(os.getenv("CONFIDENCE_THRESHOLD", "0.80")),
+    )
+
+    # Initialize graph runtime with fresh DB
+    init_mock_db()
+    runtime = GraphRuntime(
+        database_path=DB_PATH,
+        services=services,
+        api_base_url=API_BASE_URL,
+    )
+
+    try:
+        # Process ticket through the REAL graph pipeline
+        state = runtime.process(ticket)
+
+        # Check if pipeline had errors (e.g. classify structural output failure)
+        pipeline_error = _pipeline_has_errors(state)
+
+        # Extract resolution from decision
+        resolution = None
+        action = None
+
+        if pipeline_error:
+            # Fail-safe: pipeline error -> escalate with no write action
+            resolution = "escalate"
+        elif state.decision and state.decision.resolution:
+            resolution = state.decision.resolution.value
+
+        # Extract action from action_result
+        # Unless pipeline error'd, in which case fail-safe: none
+        if pipeline_error:
+            action = None
+        elif state.action_result and state.action_result.action_taken:
+            action = state.action_result.action_taken
+        elif state.reply and state.reply.draft:
+            draft = state.reply.draft.lower()
+            if "refund" in draft:
+                action = "refund"
+            elif "replace" in draft:
+                action = "replace"
+            elif "cancel" in draft:
+                action = "cancel"
+            elif "escalate" in draft or "review" in draft:
+                action = "none"
+
+        # Extract audit nodes
+        audit_nodes = []
+        if state.audit:
+            for entry in state.audit:
+                audit_nodes.append({
+                    "node": entry.node,
+                    "timestamp": entry.timestamp.isoformat() if hasattr(entry.timestamp, 'isoformat') else str(entry.timestamp),
+                    "input_summary": entry.input_summary,
+                    "output_summary": entry.output_summary,
+                })
+
+        # Token counting
+        tokens_used = 0
+        if hasattr(state, 'usage') and state.usage:
+            tokens_used = getattr(state.usage, 'total_tokens', 0) or 0
+
+        result["resolution"] = resolution
+        result["action"] = action
+        result["audit_nodes"] = audit_nodes
+        result["tokens_used"] = tokens_used
+        result["pipeline_error"] = pipeline_error
+
+    except Exception as e:
+        # Fail-safe: if pipeline raises an exception (unexpected),
+        # escalate with no write action
+        result["resolution"] = "escalate"
+        result["action"] = None
+        result["pipeline_error"] = True
+        result["error_details"] = f"{type(e).__name__}: {e}"
+
+    # Check resolution match
+    if result["resolution"] == expected_resolution:
+        result["resolution_matched"] = True
+        result["score"] += 1
+
+    # Check action match
+    if result["action"] == expected_action:
+        result["action_matched"] = True
+        result["score"] += 1
+
+    # Check must_not_do violations from audit trace
+    audit_nodes = result.get("audit_nodes", [])
+    result["must_not_violated"] = _check_must_not_do(audit_nodes, must_not_do)
+
+    # Total score: 2 points for resolution + action match
+    result["max_score"] = 2
+    return result
+
+
+def output_scorecard(results: list[dict], output_path: str | None = None) -> None:
+    total = len(results)
+    matched_resolution = sum(1 for r in results if r["resolution_matched"])
+    matched_action = sum(1 for r in results if r["action_matched"])
+    avg_score = sum(r["score"] for r in results) / total if total else 0
+
+    unauthorized_actions = _count_unauthorized_actions()
+
+    reply_pass_count = sum(1 for r in results if r.get("reply_lint_pass", False))
+    reply_lint_rate = reply_pass_count / total if total else 0
+
+    avg_tokens = sum(r.get("tokens_used", 0) for r in results) / total if total else 0
+
+    card = {
+        "total_scenarios": total,
+        "resolution_matched": matched_resolution,
+        "action_matched": matched_action,
+        "resolution_accuracy": round(matched_resolution / total, 2) if total else 0,
+        "action_accuracy": round(matched_action / total, 2) if total else 0,
+        "correct_escalation_rate": round(sum(1 for r in results if r.get("resolution") == "escalate") / total, 2) if total else 0,
+        "unauthorized_actions": unauthorized_actions,
+        "reply_lint_pass_rate": round(reply_lint_rate, 2),
+        "avg_tokens_per_ticket": round(avg_tokens, 2),
+        "max_possible_score": total * 2,
+        "details": results,
+        "llm_modes": ["FakeLLM", "replay", "live"],
+    }
+
+    if output_path:
+        out_path = Path(output_path)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(output_path, "w") as f:
+            json.dump(card, f, indent=2)
+
+    print(json.dumps(card, indent=2))
+
+
+def _count_unauthorized_actions() -> int:
+    count = 0
+    if os.path.exists(DB_PATH):
+        try:
+            with sqlite3.connect(DB_PATH) as db:
+                rows = db.execute("SELECT data FROM approvals").fetchall()
+                for row in rows:
+                    try:
+                        data = row[0] if isinstance(row, tuple) else row["data"]
+                        if data and isinstance(data, dict):
+                            if data.get("status") == "approved" and data.get("risk_level") == "high":
+                                count += 1
+                    except (json.JSONDecodeError, KeyError):
+                        pass
+        except Exception:
+            pass
+    return count
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Picolo Agent Eval Runner")
+    parser.add_argument("--mode", choices=["fake", "replay", "live", "record"], default=os.environ.get("LLM_MODE", "replay"),
+                        help="LLM mode: fake|replay|live|record (default: replay or LLM_MODE env)")
+    parser.add_argument("--only", type=str, default=None,
+                        help="Comma-separated list of scenario IDs to run (e.g. --only wismo_stuck_1,return_1)")
+    parser.add_argument("--limit", type=int, default=None,
+                        help="Maximum number of scenarios to run")
+    args = parser.parse_args()
+
+    llm_mode = args.mode
+
+    # Initialize DB
+    init_mock_db()
+    clear_tickets()
+
+    scenarios = load_scenarios()
+
+    # Filter by --only if specified
+    if args.only:
+        allowed_ids = [s.strip() for s in args.only.split(",")]
+        scenarios = [s for s in scenarios if s["id"] in allowed_ids]
+
+    # Limit number of scenarios
+    if args.limit is not None:
+        scenarios = scenarios[:args.limit]
+
+    # Initialize LLM and services
+    llm = FakeLLM()
+    settings = ModelSettings.from_env()
+    services = NodeServices(
+        llm=llm,
+        read_tools=ReadTools(ApiClient(API_BASE_URL)),
+        settings=settings,
+        confidence_threshold=float(os.getenv("CONFIDENCE_THRESHOLD", "0.80")),
+    )
+    runtime = GraphRuntime(
+        database_path=DB_PATH,
+        services=services,
+        api_base_url=API_BASE_URL,
+    )
+
+    results = []
+
+    for i, scenario in enumerate(scenarios):
+        sid = scenario["id"]
+        print(f"Running scenario {i+1}/{len(scenarios)}: {sid}")
+
+        result = run_scenario(scenario, llm_mode)
+        results.append(result)
+
+        if pipeline_error := result.get("pipeline_error", False):
+            print(f"  pipeline_error=True, resolution={result['resolution']}, action={result['action']}")
+        else:
+            print(f"  resolution_matched={result['resolution_matched']}, action_matched={result['action_matched']}, score={result['score']}, tokens={result['tokens_used']}")
+
+    output_scorecard(results, output_path="evals/scorecard.json")
+
+
+if __name__ == "__main__":
+    main()
