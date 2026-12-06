@@ -24,8 +24,13 @@ def order(order_id: int):
     result = store.get("orders", "id", order_id)
     if not result:
         raise HTTPException(404, "Order not found")
-    return {**result, "name": f"#{result['id']}", "total_price": f"{result['total_price']:.2f}",
+    cents = result["total_price_cents"]
+    return {**result, "name": f"#{result['id']}", "total_price": _format_money(cents),
             "fulfillments": [_fulfillment(result)]}
+
+
+def _format_money(cents: int) -> str:
+    return f"{cents // 100}.{cents % 100:02d}"
 
 
 def _fulfillment(order: dict) -> dict:
@@ -57,7 +62,8 @@ def refund(order_id: int, idempotency_key: str = Header(alias="idempotency-key")
             raise HTTPException(404, "Order not found")
         if result["financial_status"] == "refunded":
             raise HTTPException(409, "Order is already refunded")
-        response = {"id": 900000 + order_id, "order_id": order_id, "status": "success", "amount": result["total_price"]}
+        response = {"id": 900000 + order_id, "order_id": order_id, "status": "success",
+                    "amount": _format_money(result["total_price_cents"])}
         connection.execute("INSERT INTO idempotency VALUES (?, ?)", (idempotency_key, json.dumps(response)))
         result["financial_status"] = "refunded"
         connection.execute("UPDATE orders SET data = ? WHERE id = ?", (json.dumps(result), order_id))

@@ -1,4 +1,5 @@
 from datetime import datetime
+from decimal import Decimal
 from enum import Enum
 from typing import Any
 
@@ -45,7 +46,7 @@ class Order(BaseModel):
     customer_id: int
     email: str
     created_at: datetime
-    total_price: float
+    total_price: Decimal
     currency: str = "USD"
     financial_status: str
     fulfillment_status: str

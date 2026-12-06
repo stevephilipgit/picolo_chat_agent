@@ -29,7 +29,7 @@ def seed_database(path: str | None = None) -> None:
                 email = "different@example.com"
             order = {"id": order_id, "customer_id": customer_id, "email": email,
                      "created_at": (now - timedelta(days=age)).isoformat(),
-                     "total_price": 145.0 if i == 36 else round(rng.uniform(18, 95), 2),
+                     "total_price_cents": 14500 if i == 36 else rng.randint(1800, 9500),
                      "currency": "USD", "financial_status": "refunded" if i == 37 else "paid",
                      "fulfillment_status": "unfulfilled" if i == 39 else "fulfilled",
                      "tracking_number": f"MOCK{order_id}", "tracking_status": scenario}

@@ -62,7 +62,8 @@ def test_edge_fixtures(client):
     assert client.get("/gorgias/tickets/5011").json()["email"] != client.get("/shopify/orders/1036").json()["email"]
     assert client.get("/gorgias/tickets/5012").json()["order_id"] is None
     assert client.get("/shopify/orders/1038").json()["financial_status"] == "refunded"
-    assert float(client.get("/shopify/orders/1037").json()["total_price"]) > 100
+    from decimal import Decimal
+    assert Decimal(client.get("/shopify/orders/1037").json()["total_price"]) > Decimal("100.00")
     assert client.post("/shopify/orders/1038/refunds", headers={"idempotency-key": "already-refunded"}).status_code == 409
 
 
