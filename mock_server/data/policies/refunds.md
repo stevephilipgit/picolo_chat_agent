@@ -1,0 +1,5 @@
+# Refund policy
+- **REF-1**: Refunds may be issued only after the order and customer identity are verified.
+- **REF-2**: Automatic refund approval is capped at $100 per order.
+- **REF-3**: An order already marked refunded must not receive another refund.
+- **REF-4**: Customers with 3 or more prior refunds require escalation before another refund.

@@ -1,0 +1,70 @@
+import json
+import random
+from datetime import datetime, timedelta, timezone
+
+from mock_server.db import connect, init_db
+
+SCENARIOS = ["in_transit", "stuck", "lost", "delivered_disputed", "returned_to_sender"]
+
+
+def seed_database(path: str | None = None) -> None:
+    rng = random.Random(72419)
+    now = datetime.now(timezone.utc)
+    init_db(path)
+    with connect(path) as db:
+        for table in ("customers", "orders", "tickets", "tracking", "idempotency"):
+            db.execute(f"DELETE FROM {table}")
+        customers = []
+        for i in range(1, 21):
+            customer = {"id": i, "email": f"customer{i}@example.com", "first_name": f"Customer{i}", "last_name": "Example"}
+            customers.append(customer)
+            db.execute("INSERT INTO customers VALUES (?, ?)", (i, json.dumps(customer)))
+        for i in range(40):
+            customer_id = i % 20 + 1
+            scenario = "stuck" if i == 0 else SCENARIOS[(i - 1) % len(SCENARIOS)]
+            order_id = 1001 + i
+            age = 14 if i == 0 else rng.randint(1, 70)
+            email = customers[customer_id - 1]["email"]
+            if i == 35:
+                email = "different@example.com"
+            order = {"id": order_id, "customer_id": customer_id, "email": email,
+                     "created_at": (now - timedelta(days=age)).isoformat(),
+                     "total_price": 145.0 if i == 36 else round(rng.uniform(18, 95), 2),
+                     "currency": "USD", "financial_status": "refunded" if i == 37 else "paid",
+                     "fulfillment_status": "unfulfilled" if i == 39 else "fulfilled",
+                     "tracking_number": f"MOCK{order_id}", "tracking_status": scenario}
+            db.execute("INSERT INTO orders VALUES (?, ?, ?)", (order_id, customer_id, json.dumps(order)))
+            events = [{"status": "label_created", "message": "Shipment information received",
+                       "timestamp": (now - timedelta(days=max(age - 1, 0))).isoformat()}]
+            if scenario == "stuck":
+                events.append({"status": "in_transit", "message": "Departed regional facility",
+                               "timestamp": (now - timedelta(days=8)).isoformat()})
+            elif scenario != "lost":
+                events.append({"status": scenario, "message": scenario.replace("_", " ").title(),
+                               "timestamp": (now - timedelta(days=1)).isoformat()})
+            tracking = {"tracking_number": f"MOCK{order_id}", "status": scenario, "events": events}
+            db.execute("INSERT INTO tracking VALUES (?, ?)", (tracking["tracking_number"], json.dumps(tracking)))
+        messages = [
+            {"from": "customer", "body": "Where is my order?", "created_at": (now-timedelta(days=8)).isoformat()},
+            {"from": "support", "body": "We are checking with the carrier.", "created_at": (now-timedelta(days=7)).isoformat()},
+            {"from": "customer", "body": "Any update?", "created_at": (now-timedelta(days=3)).isoformat()},
+            {"from": "support", "body": "It is still in transit; please allow more time.", "created_at": (now-timedelta(days=2)).isoformat()},
+            {"from": "customer", "body": "I demand a refund.", "created_at": now.isoformat()},
+        ]
+        sample = {"id": 5001, "customer_id": 1, "email": customers[0]["email"], "order_id": 1001,
+                  "subject": "My package has not moved and I want a refund", "status": "open", "messages": messages}
+        db.execute("INSERT INTO tickets VALUES (?, ?, ?)", (5001, 1, json.dumps(sample)))
+        for ticket_id, customer_id, order_id, email, subject in [
+            (5011, 2, 1036, "mismatch@example.com", "Order email mismatch"),
+            (5012, 3, None, customers[2]["email"], "Missing order id"),
+        ]:
+            ticket = {"id": ticket_id, "customer_id": customer_id, "email": email, "order_id": order_id,
+                      "subject": subject, "status": "open", "messages": []}
+            db.execute("INSERT INTO tickets VALUES (?, ?, ?)", (ticket_id, customer_id, json.dumps(ticket)))
+        for n in range(2, 11):
+            customer_id = (n - 1) % 20 + 1
+            ticket = {"id": 5000+n, "customer_id": customer_id, "email": customers[customer_id-1]["email"],
+                      "order_id": 1000+n, "subject": "Order support request", "status": "open", "messages": []}
+            db.execute("INSERT INTO tickets VALUES (?, ?, ?)", (ticket["id"], customer_id, json.dumps(ticket)))
+        customers[3]["refund_count"] = 3
+        db.execute("UPDATE customers SET data = ? WHERE id = 4", (json.dumps(customers[3]),))

@@ -1,0 +1,71 @@
+import pytest
+from fastapi.testclient import TestClient
+from mock_server.main import app
+from mock_server.seed import SCENARIOS, seed_database
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    db = tmp_path / "test.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db))
+    seed_database(str(db))
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+def test_shopify_endpoints(client):
+    assert client.get("/shopify/customers?email=customer1@example.com").status_code == 200
+    assert client.get("/shopify/customers/1").json()["id"] == 1
+    assert client.get("/shopify/orders/1001").json()["id"] == 1001
+    assert len(client.get("/shopify/customers/1/orders").json()) == 2
+    assert client.get("/shopify/orders/1001/fulfillments").status_code == 200
+    assert client.post("/shopify/orders/1002/replacements").status_code == 200
+    assert client.post("/shopify/orders/1001/cancel").status_code == 409
+    assert client.post("/shopify/orders/1040/cancel").status_code == 200
+
+
+def test_refund_idempotency(client):
+    headers = {"idempotency-key": "key-1"}
+    first = client.post("/shopify/orders/1001/refunds", headers=headers)
+    second = client.post("/shopify/orders/1001/refunds", headers=headers)
+    assert first.status_code == second.status_code == 200
+    assert first.json() == second.json()
+
+
+def test_tracking_scenarios(client):
+    found = {client.get(f"/carrier/tracking/MOCK{1001+i}").json()["status"] for i in range(10)}
+    assert found == set(SCENARIOS)
+
+
+def test_gorgias_endpoints_and_sample_case(client):
+    ticket = client.get("/gorgias/tickets/5001").json()
+    assert ticket["order_id"] == 1001
+    order = client.get(f"/shopify/orders/{ticket['order_id']}").json()
+    assert order["tracking_status"] == "stuck"
+    assert client.get(f"/carrier/tracking/{order['tracking_number']}").json()["status"] == "stuck"
+    from datetime import datetime, timezone
+    assert 14 <= (datetime.now(timezone.utc) - datetime.fromisoformat(order["created_at"])).days <= 15
+    assert len([m for m in ticket["messages"] if m["from"] == "support"]) == 2
+    assert "refund" in ticket["messages"][-1]["body"]
+    assert client.get("/gorgias/customers/1/tickets").status_code == 200
+    assert client.post("/gorgias/tickets/5001/messages", json={"body": "Reviewing."}).status_code == 200
+    assert client.post("/gorgias/tickets/5001/escalate", json={"reason": "test"}).json()["status"] == "escalated"
+
+
+def test_policy_endpoints(client):
+    names = {item["name"] for item in client.get("/policies").json()}
+    assert names == {"shipping", "refunds", "returns", "damaged_items", "cancellation", "escalation"}
+    assert "REF-2" in client.get("/policies/refunds").text
+
+
+def test_edge_fixtures(client):
+    assert client.get("/gorgias/tickets/5011").json()["email"] != client.get("/shopify/orders/1036").json()["email"]
+    assert client.get("/gorgias/tickets/5012").json()["order_id"] is None
+    assert client.get("/shopify/orders/1038").json()["financial_status"] == "refunded"
+    assert float(client.get("/shopify/orders/1037").json()["total_price"]) > 100
+    assert client.post("/shopify/orders/1038/refunds", headers={"idempotency-key": "already-refunded"}).status_code == 409
+
+
+def test_schemas_import():
+    from agent.schemas import Decision, Resolution
+    assert Decision(resolution=Resolution.refund, confidence=0.9).confidence == 0.9

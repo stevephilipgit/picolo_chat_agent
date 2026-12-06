@@ -1,0 +1,5 @@
+# Shipping policy
+- **SHIP-1**: A shipment is stuck after 7 or more days without a new carrier scan.
+- **SHIP-2**: For a stuck parcel, support may offer one replacement or reship after confirming the shipping address.
+- **SHIP-3**: A parcel with no carrier scan for 14 days is treated as lost; orders up to $100 may receive an automatic refund or replacement.
+- **SHIP-4**: Orders above $100 with a stuck or lost parcel require a human review.

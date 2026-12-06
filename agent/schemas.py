@@ -1,0 +1,89 @@
+from datetime import datetime
+from enum import Enum
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+
+class Resolution(str, Enum):
+    refund = "refund"
+    replace = "replace"
+    reship = "reship"
+    escalate = "escalate"
+    reply_only = "reply_only"
+    cancel = "cancel"
+    update_address = "update_address"
+
+
+class Ticket(BaseModel):
+    id: int
+    customer_id: int
+    email: str
+    order_id: int | None = None
+    subject: str
+    status: str = "open"
+    messages: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class Customer(BaseModel):
+    id: int
+    email: str
+    first_name: str
+    last_name: str
+
+
+class Fulfillment(BaseModel):
+    id: int
+    order_id: int
+    tracking_number: str
+    tracking_company: str = "Mock Carrier"
+    status: str
+
+
+class Order(BaseModel):
+    id: int
+    customer_id: int
+    email: str
+    created_at: datetime
+    total_price: float
+    currency: str = "USD"
+    financial_status: str
+    fulfillment_status: str
+    fulfillments: list[Fulfillment] = Field(default_factory=list)
+
+
+class TrackingInfo(BaseModel):
+    tracking_number: str
+    status: str
+    events: list[dict[str, Any]]
+
+
+class PolicyCitation(BaseModel):
+    rule_id: str
+    policy: str
+    summary: str
+
+
+class Evidence(BaseModel):
+    ref: str
+    description: str
+    value: Any = None
+
+
+class Decision(BaseModel):
+    resolution: Resolution
+    confidence: float = Field(ge=0, le=1)
+    evidence_refs: list[str] = Field(default_factory=list)
+    policy_rules: list[str] = Field(default_factory=list)
+    rationale: str = ""
+
+
+class Action(BaseModel):
+    type: str
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+
+class AuditEntry(BaseModel):
+    timestamp: datetime
+    event: str
+    details: dict[str, Any] = Field(default_factory=dict)
