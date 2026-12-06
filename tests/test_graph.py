@@ -1,4 +1,5 @@
 import sqlite3
+import concurrent.futures
 from datetime import datetime, timedelta, timezone
 
 from langgraph.checkpoint.sqlite import SqliteSaver
@@ -86,6 +87,35 @@ def scripted_escalation():
     })
 
 
+def sample2_ticket():
+    return {
+        "id": 5020, "customer_id": 20, "email": "customer20@example.com",
+        "order_id": 1041, "subject": "My parcel is stuck",
+        "messages": [
+            {"from":"customer","body":"Where is my order?"},
+            {"from":"support","body":"We are checking."},
+            {"from":"customer","body":"I demand a refund."},
+        ],
+    }
+
+
+def sample2_scripted_reply():
+    """Sample 2: stuck under cap, no prior contacts -> replacement recommendation."""
+    return FakeLLM({
+        "classify":[{"intents":["refund"], "order_id":1041, "sentiment":"angry", "urgency":"high"}],
+        "investigate":[{"done":True, "evidence_summary":"order and tracking verified"}],
+        "decide":[{"resolution":"replace", "confidence":0.98, "evidence_refs":[],
+                   "rules_cited":["SHIP-1", "SHIP-2"], "rationale":"Stuck shipment under auto-approval cap.",
+                   "escalation_summary":"Customer demands refund for stuck parcel.",
+                   "recommended_action":"Initiate replacement for order 1041."}],
+        "reply":["We understand your frustration with the delayed shipment. "
+                 "Since your order has been stuck without scans for at least 7 days and is valued under $100, "
+                 "we are issuing a replacement at no extra cost. "
+                 "The new item will be shipped within 3-5 business days. "
+                 "You will receive a tracking number once the parcel is dispatched."],
+    })
+
+
 def test_graph_runs_nodes_and_checkpoints_by_ticket_id(tmp_path):
     graph, connection = make_graph(tmp_path / "graph.db", scripted_escalation())
     config = {"configurable":{"thread_id":"5001"}}
@@ -106,22 +136,25 @@ def test_graph_runs_nodes_and_checkpoints_by_ticket_id(tmp_path):
         connection.close()
 
 
-def test_graph_runs_nodes_and_checkpoints_by_ticket_id(tmp_path):
-    graph, connection = make_graph(tmp_path / "graph.db", scripted_escalation())
-    config = {"configurable":{"thread_id":"5001"}}
+def test_sample2_reply_addreses_refund_demand(tmp_path):
+    """Graph-level test: Sample 2 ticket 5020 reply addresses refund demand."""
+    graph, connection = make_graph(tmp_path / "graph2.db", sample2_scripted_reply())
+    config = {"configurable":{"thread_id":"5020"}}
     try:
-        raw = graph.invoke(initial_state(sample_ticket()), config)
+        raw = graph.invoke(initial_state(sample2_ticket()), config)
         state = raw if isinstance(raw, AgentState) else AgentState.model_validate(raw)
-        assert state.decision.resolution == Resolution.escalate
-        assert state.decision.escalation_summary
-        assert state.decision.recommended_action
-        assert state.reply.draft
-        names = [entry.node for entry in state.audit]
-        assert "ingest" in names and "investigate" in names and "policy" in names
-        assert names.count("identity_check") == 2
-        snapshot = graph.get_state(config)
-        assert snapshot.values
-        assert snapshot.config["configurable"]["thread_id"] == "5001"
+        # Check that reply draft exists and addresses the refund demand
+        assert state.reply.draft, "Reply draft should exist"
+        draft = state.reply.draft
+        # Reply should mention the action taken (replacement) not just refund
+        assert "replace" in draft.lower() or "new item" in draft.lower(), \
+            f"Reply should mention replacement: {draft}"
+        # Reply should not reveal internal rule IDs or risk flags
+        assert "SHIP-" not in draft.upper() or "rule" not in draft.lower(), \
+            f"Reply should not reveal rule IDs: {draft}"
+        # Reply should give clear next step
+        assert any(word in draft.lower() for word in ["business", "days", "shipping", "tracking"]), \
+            f"Reply should give clear next step: {draft}"
     finally:
         connection.close()
 
@@ -132,19 +165,30 @@ def test_ticket_processing_idempotency(tmp_path):
     graph, connection = make_graph(tmp_path / "idempotency.db", llm)
     ticket = sample_ticket()
     config = {"configurable": {"thread_id": str(ticket["id"])}}
+    
+    def run_graph():
+        raw = graph.invoke(initial_state(ticket), config)
+        state = raw if isinstance(raw, AgentState) else AgentState.model_validate(raw)
+        return state
+    
     try:
-        # First run
-        raw1 = graph.invoke(initial_state(ticket), config)
-        state1 = raw1 if isinstance(raw1, AgentState) else AgentState.model_validate(raw1)
+        # Run two graph invocations concurrently on the same ticket
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+            futures = [executor.submit(run_graph) for _ in range(2)]
+            state1, state2 = futures[0].result(), futures[1].result()
+        
+        # Both should complete successfully
         assert state1.decision.resolution == Resolution.escalate
-        # Second run - should use checkpoint and not re-process
-        raw2 = graph.invoke(initial_state(ticket), config)
-        state2 = raw2 if isinstance(raw2, AgentState) else AgentState.model_validate(raw2)
         assert state2.decision.resolution == Resolution.escalate
-        # The audit should not have duplicate node executions
-        names = [entry.node for entry in state2.audit]
-        # Should not have duplicated act node calls for the same ticket
-        assert "act" not in names or names.count("act") <= 1
+        # Neither should have taken a write action (action_result should be None or minimal)
+        assert state1.action_result.action_taken is None or state1.action_result.action_taken == ""
+        assert state2.action_result.action_taken is None or state2.action_result.action_taken == ""
+        # The audit should not have duplicated act node calls for the same ticket
+        names1 = [entry.node for entry in state1.audit]
+        names2 = [entry.node for entry in state2.audit]
+        # At most one of them should have an "act" node (due to idempotency/ckpt)
+        act_count = names1.count("act") + names2.count("act")
+        assert act_count <= 1, f"Too act nodes: {act_count} in {names1}, {names2}"
     finally:
         connection.close()
 

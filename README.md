@@ -48,6 +48,16 @@ Run tests with pytest.
 
 Docker uses Python 3.12 (python:3.12-slim). The development environment available while building this repository used Python 3.11.9; Phase 0/1 tests passed there. No code incompatibility is known, but Docker/Python 3.12 could not be run locally in that environment. Phase 2 dependency compatibility is checked during installation and test runs.
 
+## LLM vs Code behavior
+
+| Aspect | LLM-generated | Code-generated |
+|---|---|---|
+| Risk flag disclosure | May inadvertently include internal flags (e.g. `high_value`, `fraud`) | Controlled via linter to block rule IDs and risk flags |
+| Rule ID exposure | May cite policy rule IDs (e.g. `SHIP-2`) | Blocked by linter regex `\b[A-Z]{2,4}-\d+\b` |
+| Internal notes | May include `internal`, `confidential` markers | Blocked by pattern matching |
+| Empathy/style | LLM-drafted, variable quality | Deterministic template replies |
+| Decision confidence | LLM-provided confidence score | Not applicable (deterministic policy) |
+
 See ARCHITECTURE.md for the system architecture and Mermaid diagrams. Keep its component descriptions and diagrams synchronized with future architectural changes.
 
 ## Phase 1 state flow

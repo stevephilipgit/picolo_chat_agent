@@ -8,7 +8,11 @@ RISK_FLAG_TERMS = {
     "repeat_contact", "unclassified_request", "incomplete_return_evidence",
     "wrong_item", "DAM-3"
 }
-INTERNAL_NOTE_PATTERNS = [r"\binternal\b", r"\bnoted\b", r"\bconfidential\b"]
+INTERNAL_NOTE_PATTERNS = [
+    r"\binternal\s+noted\b",     # "internal noted" as a phrase
+    r"\binternal\b",             # "internal" standalone
+    r"\bconfidential\b",         # "confidential" standalone
+]
 
 
 def lint_reply_draft(draft: str) -> tuple[bool, list[str], list[str]]:

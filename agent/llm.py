@@ -35,6 +35,7 @@ class ModelSettings(BaseModel):
     investigate: str
     decide: str
     reply: str
+    groq: str = ""
 
     @classmethod
     def from_env(cls) -> "ModelSettings":
@@ -43,6 +44,7 @@ class ModelSettings(BaseModel):
             investigate=os.getenv("INVESTIGATE_MODEL", "claude-sonnet-4-5-20250929"),
             decide=os.getenv("DECIDE_MODEL", "claude-haiku-4-5-20251001"),
             reply=os.getenv("REPLY_MODEL", "claude-haiku-4-5-20251001"),
+            groq=os.getenv("GROQ_MODEL", ""),
         )
 
 
@@ -243,6 +245,92 @@ class FakeLLM:
             raise LLMCallError(f"Scripted response for {task} must be text")
         self.usage.append(LLMUsage(task, model, 0, 0, 0))
         return response
+
+
+class GroqLLM:
+    """OpenAI-compatible Groq provider with 429 backoff support."""
+
+    def __init__(self, api_key: str | None = None, model: str | None = None) -> None:
+        try:
+            import openai
+        except ImportError as error:
+            raise LLMCallError("Install openai to use Groq provider.") from error
+        self._api_key = api_key or os.getenv("GROQ_API_KEY")
+        self._model = model or os.getenv("GROQ_MODEL", "mixtral-8x7b-32768")
+        self._timeout = float(os.getenv("LLM_REQUEST_TIMEOUT_SECONDS", "20"))
+        self._max_retries = int(os.getenv("LLM_MAX_RETRIES", "5"))
+        self._backoff_factor = float(os.getenv("LLM_BACKOFF_FACTOR", "2"))
+        self._client = openai.AzureOpenAI(
+            api_key=self._api_key,
+            base_url="https://api.groq.com/openai/v1",
+            timeout=self._timeout,
+        )
+        self.usage: list[LLMUsage] = []
+        self._usage_lock = Lock()
+
+    def _call_with_backoff(self, func, task: str, **kwargs: Any) -> Any:
+        """Call the LLM with exponential backoff for 429 errors."""
+        retries = 0
+        while retries <= self._max_retries:
+            try:
+                started = time.perf_counter()
+                result = func(**kwargs)
+                latency = int((time.perf_counter() - started) * 1000)
+                self._record_usage(task, kwargs.get("model", self._model), latency=latency)
+                return result
+            except openai.RateLimitError as error:
+                if retries < self._max_retries:
+                    wait_time = self._backoff_factor ** retries
+                    logger.warning(
+                        "groq rate limit hit for %s, waiting %ss, retry %d/%d",
+                        task, wait_time, retries + 1, self._max_retries + 1,
+                    )
+                    time.sleep(wait_time)
+                    retries += 1
+                else:
+                    raise LLMCallError(f"Groq rate limit exceeded for {task}") from error
+            except openai.APIError as error:
+                raise LLMCallError(f"Groq API error for {task}") from error
+
+    def generate_structured(
+        self, task: str, system_prompt: str, payload: dict[str, Any],
+        schema: type[ModelT], model: str,
+    ) -> ModelT:
+        self.calls.append({"task": task, "system_prompt": system_prompt, "payload": payload, "model": model})
+        return self._call_with_backoff(
+            self._client.chat.completions.create,
+            task,
+            model=self._model,
+            messages=[{"role": "user", "content": json.dumps(payload, default=str)}],
+            response_format={"type": "json_object"},
+        )
+        result = schema.model_validate(response.choices[0].message.content)
+        self._record_usage(task, model, latency_ms=int((time.perf_counter() - started) * 1000))
+        return result
+
+    def generate_text(
+        self, task: str, system_prompt: str, payload: dict[str, Any], model: str,
+    ) -> str:
+        self.calls.append({"task": task, "system_prompt": system_prompt, "payload": payload, "model": model})
+        response = self._call_with_backoff(
+            self._client.chat.completions.create,
+            task,
+            model=self._model,
+            messages=[{"role": "user", "content": json.dumps(payload, default=str)}],
+        )
+        text = response.choices[0].message.content.strip()
+        self._record_usage(task, model, latency_ms=int((time.perf_counter() - started) * 1000))
+        return text.strip()
+
+    def _record_usage(self, task: str, model: str, latency_ms: int | None = None) -> None:
+        started_at = time.perf_counter()
+        usage = LLMUsage(task=task, model=model, input_tokens=0, output_tokens=0, latency_ms=latency_ms)
+        with self._usage_lock:
+            self.usage.append(usage)
+        logger.info(
+            "groq_call task=%s model=%s latency_ms=%d",
+            task, model, latency_ms,
+        )
 
 
 def classify_ticket(llm: LLM, ticket: NormalizedTicket, settings: ModelSettings) -> Classification:
