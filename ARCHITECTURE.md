@@ -1,6 +1,6 @@
 # Picolo Agent Architecture
 
-This document is updated with Phase 2 in progress. Current implementation includes the Phase 0 mock APIs, Phase 1 state/policy/tool contracts, plus Phase 2 runtime preparation. Pipeline and LLM components will be added in subsequent commits.
+This document is updated with Phase 2 in progress. Current implementation includes the Phase 0 mock APIs, Phase 1 state/policy/tool contracts, and the Phase 2 Anthropic/FakeLLM layer. Pipeline nodes and graph are being added in subsequent commits.
 
 ## System overview
 
@@ -24,6 +24,14 @@ flowchart LR
         ApiClient --> WriteTools
     end
 
+    subgraph ModelLayer["Phase 2 model layer"]
+        LLM["LLM interface"]
+        Anthropic["Anthropic SDK"]
+        Fake["FakeLLM for offline tests"]
+        LLM --> Anthropic
+        LLM --> Fake
+    end
+
     ReadTools -->|"GET"| API
     WriteTools -->|"POST + idempotency key"| API
 
@@ -44,11 +52,14 @@ flowchart LR
     end
 
     ReadTools -. "future evidence access" .-> Evidence
+    LLM -. "future structured model calls" .-> Classification
+    LLM -. "future decision and reply calls" .-> Decision
+    LLM -. "future investigation tool selection" .-> Evidence
     Policy -->|"PolicyResult"| Decision
     Action -->|"ActionResult"| Gate
 ```
 
-The pipeline section is a proposed use of the Phase 1 state contract. Only the standalone policy engine and tools exist today; no nodes, action gate, reply generator, or graph currently invoke them.
+The pipeline section is still a proposed flow. The LLM adapter exists but no nodes or graph currently call it.
 
 ## Components
 
@@ -61,6 +72,7 @@ The pipeline section is a proposed use of the Phase 1 state contract. Only the s
 | Read tools | Typed read-only HTTP access to customers, orders, tracking, tickets, and policy rules | agent/tools/read.py |
 | Write tools | Typed HTTP operations for refunds, replacements, cancellation, escalation, and replies | agent/tools/write.py |
 | HTTP transport | Shared HTTPX client, timeout, retry/backoff behavior, and typed API errors | agent/tools/client.py |
+| LLM adapter | Anthropic structured tool outputs, model configuration, usage/latency records, and scripted FakeLLM | agent/llm.py, .env.example |
 
 ## AgentState field ownership
 
