@@ -20,6 +20,8 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="Picolo Agent Mock APIs", version="0.2.0", lifespan=lifespan)
 app.include_router(shopify.router)
+app.include_router(tickets.router)
+app.include_router(approvals.router)
 app.include_router(carrier.router)
 app.include_router(gorgias.router)
 

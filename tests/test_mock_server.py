@@ -82,3 +82,40 @@ def test_edge_fixtures(client):
 def test_schemas_import():
     from agent.schemas import Decision, Resolution
     assert Decision(resolution=Resolution.refund, confidence=0.9).confidence == 0.9
+
+
+def test_tickets_process_endpoint(client):
+    """Test POST /tickets/process endpoint."""
+    ticket = client.post("/tickets/process", json={"ticket_id": 5001})
+    assert ticket.status_code == 200
+    assert "id" in ticket.json()
+
+def test_tickets_trace_endpoint(client):
+    """Test GET /tickets/{id}/trace endpoint."""
+    trace = client.get("/tickets/5001/trace")
+    assert trace.status_code == 200
+    data = trace.json()
+    assert "ticket_id" in data
+    assert "data" in data
+
+def test_approvals_list_endpoint(client):
+    """Test GET /approvals endpoint."""
+    approvals = client.get("/approvals")
+    assert approvals.status_code == 200
+    assert isinstance(approvals.json(), list)
+
+def test_approvals_approve_endpoint(client):
+    """Test POST /approvals/{id}/approve endpoint."""
+    # First create an approval by processing a ticket
+    client.post("/tickets/process", json={"ticket_id": 5001})
+    approve = client.post("/approvals/1/approve", json={})
+    assert approve.status_code == 200
+    assert approve.json()["status"] == "approved"
+
+def test_approvals_reject_endpoint(client):
+    """Test POST /approvals/{id}/reject endpoint."""
+    # First create an approval by processing a ticket
+    client.post("/tickets/process", json={"ticket_id": 5001})
+    reject = client.post("/approvals/1/reject", json={})
+    assert reject.status_code == 200
+    assert reject.json()["status"] == "rejected"
