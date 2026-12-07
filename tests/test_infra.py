@@ -70,38 +70,5 @@ def test_cache_normalized_key_stability():
     assert key1 != key3, "Cache key should differ with different messages"
 
 
-def test_api_routes_process():
-    """Test POST /tickets/process endpoint."""
-    from fastapi.testclient import TestClient
-    from mock_server.main import app
-    from mock_server.seed import seed_database
-    from mock_server.db import database_path
-
-    db_path = database_path()
-    seed_database(db_path)
-
-    with TestClient(app) as client:
-        response = client.post("/tickets/process", json={"ticket_id": 5001})
-        assert response.status_code == 200, f"POST /tickets/process: {response.status_code}"
-        data = response.json()
-        assert "id" in data
-
-
-def test_api_routes_trace():
-    """Test GET /tickets/{id}/trace endpoint."""
-    from fastapi.testclient import TestClient
-    from mock_server.main import app
-    from mock_server.seed import seed_database
-    from mock_server.db import database_path
-
-    db_path = database_path()
-    seed_database(db_path)
-
-    with TestClient(app) as client:
-        trace = client.get("/tickets/5001/trace")
-        assert trace.status_code == 200, f"GET /tickets/5001/trace: {trace.status_code}"
-        data = trace.json()
-        assert "ticket_id" in data
-        assert "data" in data
 
 

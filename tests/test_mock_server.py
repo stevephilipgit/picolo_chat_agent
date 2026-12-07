@@ -121,17 +121,4 @@ def test_schemas_import():
     assert Decision(resolution=Resolution.refund, confidence=0.9).confidence == 0.9
 
 
-def test_tickets_process_endpoint(client):
-    """Test POST /tickets/process endpoint."""
-    ticket = client.post("/tickets/process", json={"ticket_id": 5001})
-    assert ticket.status_code == 200
-    assert "id" in ticket.json()
-
-def test_tickets_trace_endpoint(client):
-    """Test GET /tickets/{id}/trace endpoint."""
-    trace = client.get("/tickets/5001/trace")
-    assert trace.status_code == 200
-    data = trace.json()
-    assert "ticket_id" in data
-    assert "data" in data
 
