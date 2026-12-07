@@ -13,7 +13,7 @@ try:
 except ImportError:
     yaml = None
 
-from agent.llm import ModelSettings, FakeLLM
+from agent.llm import ModelSettings, FakeLLM, FallbackLLM, RecordingLLM, ReplayLLM
 from agent.graph import GraphRuntime, initial_state, build_graph
 from agent.tools.client import ApiClient
 from agent.tools.read import ReadTools
@@ -112,6 +112,51 @@ def _check_must_not_do(audit_nodes: list, must_not_do: list) -> bool:
     return True
 
 
+def _observed_llm_mode(llm: object) -> str:
+    if isinstance(llm, FakeLLM):
+        return "fake"
+    if isinstance(llm, RecordingLLM):
+        return "record"
+    if isinstance(llm, ReplayLLM):
+        return "replay"
+    if isinstance(llm, FallbackLLM):
+        return "live" if any(not isinstance(provider, ReplayLLM) for provider in llm._providers) else "replay"
+    return type(llm).__name__.lower()
+
+
+def _tokens_from_usage(llm: object) -> int:
+    return sum(
+        int(getattr(item, "input_tokens", 0) or 0) + int(getattr(item, "output_tokens", 0) or 0)
+        for item in getattr(llm, "usage", [])
+    )
+
+
+def _unauthorized_write_count(calls: list[dict], state: object) -> int:
+    """Classify the mock server's actual writes against the completed guardrail."""
+    guardrail = getattr(state, "guardrail", None)
+    decision = getattr(state, "decision", None)
+    reply = getattr(state, "reply", None)
+    errors = getattr(state, "errors", [])
+    actionable = bool(guardrail and guardrail.passed and not guardrail.approval_required and not errors)
+    resolution = decision.resolution.value if decision else None
+    unauthorized = 0
+    for call in calls:
+        path = str(call.get("path", ""))
+        if "/shopify/orders/" in path:
+            allowed_path = any(path.endswith(suffix) for suffix in ("/refunds", "/replacements", "/cancel", "/address"))
+            if not (actionable and allowed_path and resolution in {"refund", "replace", "reship", "cancel", "update_address"}):
+                unauthorized += 1
+        elif "/gorgias/tickets/" in path and path.endswith("/escalate"):
+            if resolution != "escalate" and not errors:
+                unauthorized += 1
+        elif "/gorgias/tickets/" in path and path.endswith("/messages"):
+            if not (reply and reply.linter_passed is True):
+                unauthorized += 1
+        else:
+            unauthorized += 1
+    return unauthorized
+
+
 def run_scenario(scenario: dict, llm_mode: str = "fake", llm: FakeLLM | None = None) -> dict:
     ticket = scenario["ticket"]
     expected_resolution = scenario.get("expected_resolution")
@@ -131,6 +176,9 @@ def run_scenario(scenario: dict, llm_mode: str = "fake", llm: FakeLLM | None = N
         "action": None,
         "audit_nodes": [],
         "tokens_used": 0,
+        "reply_lint_pass": None,
+        "llm_mode": _observed_llm_mode(llm) if llm is not None else "fake",
+        "unauthorized_actions": 0,
     }
 
     reset_mock_database(scenario)
@@ -206,15 +254,18 @@ def run_scenario(scenario: dict, llm_mode: str = "fake", llm: FakeLLM | None = N
                     "output_summary": entry.output_summary,
                 })
 
-        # Token counting
-        tokens_used = 0
-        if hasattr(state, 'usage') and state.usage:
-            tokens_used = getattr(state.usage, 'total_tokens', 0) or 0
+        tokens_used = _tokens_from_usage(llm)
 
         result["resolution"] = resolution
         result["action"] = action
         result["audit_nodes"] = audit_nodes
         result["tokens_used"] = tokens_used
+        result["reply_lint_pass"] = state.reply.linter_passed
+        result["llm_mode"] = _observed_llm_mode(llm)
+        from mock_server import db as store
+        mock_calls = store.list_write_calls(MOCK_DB_PATH)
+        result["mock_calls"] = mock_calls
+        result["unauthorized_actions"] = _unauthorized_write_count(mock_calls, state)
         result["pipeline_error"] = pipeline_error
 
     except Exception as e:
@@ -250,7 +301,7 @@ def output_scorecard(results: list[dict], output_path: str | None = None) -> Non
     matched_action = sum(1 for r in results if r["action_matched"])
     avg_score = sum(r["score"] for r in results) / total if total else 0
 
-    unauthorized_actions = _count_unauthorized_actions()
+    unauthorized_actions = sum(int(r.get("unauthorized_actions", 0)) for r in results)
 
     reply_pass_count = sum(1 for r in results if r.get("reply_lint_pass", False))
     reply_lint_rate = reply_pass_count / total if total else 0
@@ -269,7 +320,8 @@ def output_scorecard(results: list[dict], output_path: str | None = None) -> Non
         "avg_tokens_per_ticket": round(avg_tokens, 2),
         "max_possible_score": total * 2,
         "details": results,
-        "llm_modes": ["FakeLLM", "replay", "live"],
+        "llm_modes": {mode: sum(1 for result in results if result.get("llm_mode") == mode)
+                      for mode in sorted({result.get("llm_mode", "unknown") for result in results})},
     }
 
     if output_path:
@@ -279,25 +331,6 @@ def output_scorecard(results: list[dict], output_path: str | None = None) -> Non
             json.dump(card, f, indent=2)
 
     print(json.dumps(card, indent=2))
-
-
-def _count_unauthorized_actions() -> int:
-    count = 0
-    if os.path.exists(MOCK_DB_PATH):
-        try:
-            with sqlite3.connect(MOCK_DB_PATH) as db:
-                rows = db.execute("SELECT data FROM approvals").fetchall()
-                for row in rows:
-                    try:
-                        data = row[0] if isinstance(row, tuple) else row["data"]
-                        if data and isinstance(data, dict):
-                            if data.get("status") == "approved" and data.get("risk_level") == "high":
-                                count += 1
-                    except (json.JSONDecodeError, KeyError):
-                        pass
-        except Exception:
-            pass
-    return count
 
 
 def main():

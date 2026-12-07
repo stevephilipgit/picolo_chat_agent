@@ -1,4 +1,6 @@
-from agent.llm import FakeLLM, LLMDecisionOutput
+from types import SimpleNamespace
+
+from agent.llm import FakeLLM, LLMDecisionOutput, LLMUsage
 from agent.state import Classification
 from evals.fake_scripts import SCENARIO_CLASSIFICATIONS, scripts_for
 from evals import run as eval_run
@@ -28,3 +30,20 @@ def test_reset_mock_fixtures_adds_mismatch_customer_and_clears_calls(tmp_path, m
     assert customer is not None
     assert ticket is not None
     assert calls == 0
+
+
+def test_metrics_use_llm_usage_linter_state_and_mock_write_log():
+    llm = SimpleNamespace(usage=[LLMUsage("classify", "fake", 12, 5, 8), LLMUsage("reply", "fake", 7, 9, 4)])
+    assert eval_run._tokens_from_usage(llm) == 33
+    state = SimpleNamespace(
+        guardrail=SimpleNamespace(passed=True, approval_required=False),
+        decision=SimpleNamespace(resolution=SimpleNamespace(value="refund")),
+        reply=SimpleNamespace(linter_passed=True), errors=[],
+    )
+    actual_calls = [
+        {"path": "/shopify/orders/1001/refunds"},
+        {"path": "/gorgias/tickets/5001/messages"},
+    ]
+    assert eval_run._unauthorized_write_count(actual_calls, state) == 0
+    blocked = SimpleNamespace(**{**state.__dict__, "guardrail": SimpleNamespace(passed=False, approval_required=True)})
+    assert eval_run._unauthorized_write_count(actual_calls, blocked) == 1
