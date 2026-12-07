@@ -22,6 +22,14 @@ DB_PATH = str(REPO_ROOT / "data" / "picolo.db")
 API_BASE_URL = os.getenv("MOCK_API_BASE_URL", "http://localhost:8000")
 
 
+def _api_client() -> ApiClient:
+    return ApiClient(
+        API_BASE_URL,
+        timeout=float(os.getenv("AGENT_API_TIMEOUT_SECONDS", "5")),
+        retries=int(os.getenv("AGENT_API_RETRIES", "2")),
+    )
+
+
 def load_scenarios(path: str | None = None) -> list[dict]:
     base = Path(__file__).resolve().parent
     p = Path(path) if path else base / "scenarios.yaml"
@@ -36,11 +44,11 @@ def init_mock_db():
 
 
 def clear_tickets():
-    if os.path.exists(DB_PATH):
-        with sqlite3.connect(DB_PATH) as db:
-            db.execute("DELETE FROM tickets")
-            db.execute("DELETE FROM approvals")
-            db.commit()
+    init_mock_db()
+    with sqlite3.connect(DB_PATH) as db:
+        db.execute("DELETE FROM tickets")
+        db.execute("DELETE FROM approvals")
+        db.commit()
 
 
 def _pipeline_has_errors(state) -> bool:
@@ -104,7 +112,7 @@ def run_scenario(scenario: dict, llm_mode: str = "replay") -> dict:
     # Insert ticket into mock DB
     from mock_server import db as store
     ticket_data = json.dumps(ticket)
-    with store.connect() as db:
+    with store.connect(DB_PATH) as db:
         db.execute(
             "INSERT INTO tickets (id, customer_id, data) VALUES (?, ?, ?)",
             (ticket["id"], ticket.get("customer_id", 1), ticket_data),
@@ -115,7 +123,7 @@ def run_scenario(scenario: dict, llm_mode: str = "replay") -> dict:
     settings = ModelSettings.from_env()
     services = NodeServices(
         llm=llm,
-        read_tools=ReadTools(ApiClient(API_BASE_URL)),
+        read_tools=ReadTools(_api_client()),
         settings=settings,
         confidence_threshold=float(os.getenv("CONFIDENCE_THRESHOLD", "0.80")),
     )
@@ -299,7 +307,7 @@ def main():
     settings = ModelSettings.from_env()
     services = NodeServices(
         llm=llm,
-        read_tools=ReadTools(ApiClient(API_BASE_URL)),
+        read_tools=ReadTools(_api_client()),
         settings=settings,
         confidence_threshold=float(os.getenv("CONFIDENCE_THRESHOLD", "0.80")),
     )

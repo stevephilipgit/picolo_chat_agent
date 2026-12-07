@@ -12,7 +12,7 @@ def seed_database(path: str | None = None) -> None:
     now = datetime.now(timezone.utc)
     init_db(path)
     with connect(path) as db:
-        for table in ("customers", "orders", "tickets", "tracking", "idempotency"):
+        for table in ("customers", "orders", "tickets", "tracking", "idempotency", "write_calls"):
             db.execute(f"DELETE FROM {table}")
         customers = []
         for i in range(1, 21):

@@ -22,6 +22,8 @@ def isolate_application_environment(monkeypatch, tmp_path):
     monkeypatch.setenv("LLM_PROVIDER", "groq")
     monkeypatch.setenv("LLM_DAILY_REQUEST_BUDGET", "80")
     monkeypatch.setenv("INVESTIGATE_LLM_LOOP", "0")
+    monkeypatch.setenv("AGENT_API_TIMEOUT_SECONDS", "0.1")
+    monkeypatch.setenv("AGENT_API_RETRIES", "0")
     for key in ("ANTHROPIC_API_KEY",):
         monkeypatch.delenv(key, raising=False)
     if os.getenv("RUN_LIVE") != "1":

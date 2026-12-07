@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from collections.abc import Callable
 from typing import Any
 
 from agent.llm import LLM, ModelSettings
@@ -15,3 +16,5 @@ class NodeServices:
     investigation_llm_loop: bool = False
     confidence_threshold: float = 0.8
     approval_store: Any | None = None
+    writes_enabled: bool = False
+    reply_delivery: Callable[[int, str, str], dict[str, Any]] | None = None

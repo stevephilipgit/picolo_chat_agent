@@ -5,6 +5,11 @@ from mock_server import db as store
 router = APIRouter(prefix="/tickets", tags=["Tickets mock"])
 
 
+@router.get("")
+def list_tickets():
+    return store.all_rows("tickets")
+
+
 @router.post("/process")
 def process_ticket(body: dict):
     """Process a ticket through the policy pipeline."""

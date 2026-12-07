@@ -24,6 +24,43 @@ def test_shopify_endpoints(client):
     assert client.post("/shopify/orders/1040/cancel").status_code == 200
 
 
+def test_mock_lists_tickets(client):
+    tickets = client.get("/tickets").json()
+    assert any(ticket["id"] == 5001 for ticket in tickets)
+    assert any(ticket["id"] == 5020 for ticket in tickets)
+
+
+def test_mock_write_log_records_every_business_write_and_can_reset(client):
+    client.post("/_calls/reset")
+    client.post("/shopify/orders/1001/refunds", headers={"idempotency-key": "refund-log"})
+    client.post("/shopify/orders/1002/replacements", headers={"idempotency-key": "replace-log"})
+    client.post("/shopify/orders/1040/cancel", headers={"idempotency-key": "cancel-log"})
+    client.post("/shopify/orders/1003/address", headers={"idempotency-key": "address-log"},
+                json={"address": {"city": "London"}})
+    client.post("/gorgias/tickets/5001/escalate", headers={"idempotency-key": "escalate-log"},
+                json={"summary": "Repeat contact", "recommended_action": "Review shipment"})
+    client.post("/gorgias/tickets/5001/messages", headers={"idempotency-key": "reply-log"},
+                json={"body": "We will follow up shortly."})
+
+    calls = client.get("/_calls").json()
+    assert [call["path"] for call in calls] == [
+        "/shopify/orders/1001/refunds",
+        "/shopify/orders/1002/replacements",
+        "/shopify/orders/1040/cancel",
+        "/shopify/orders/1003/address",
+        "/gorgias/tickets/5001/escalate",
+        "/gorgias/tickets/5001/messages",
+    ]
+    assert calls[0]["method"] == "POST"
+    assert calls[3]["body"] == {"address": {"city": "London"}}
+    assert calls[4]["body"]["recommended_action"] == "Review shipment"
+    assert calls[5]["idempotency_key"] == "reply-log"
+    assert all(call["timestamp"] for call in calls)
+
+    assert client.post("/_calls/reset").json() == {"status": "reset"}
+    assert client.get("/_calls").json() == []
+
+
 def test_refund_idempotency(client):
     headers = {"idempotency-key": "key-1"}
     first = client.post("/shopify/orders/1001/refunds", headers=headers)

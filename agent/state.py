@@ -73,6 +73,7 @@ class ActionResult(BaseModel):
     action_taken: str | None = None
     api_response: dict[str, Any] | None = None
     idempotency_key: str | None = None
+    reply_api_response: dict[str, Any] | None = None
 
 
 class ReplyState(BaseModel):

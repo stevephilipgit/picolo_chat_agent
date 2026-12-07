@@ -89,3 +89,24 @@ def cancel(order_id: int):
     with store.connect() as db:
         db.execute("UPDATE orders SET data = ? WHERE id = ?", (json.dumps(result), order_id))
     return result
+
+
+@router.post("/orders/{order_id}/address")
+def update_address(order_id: int, body: dict, idempotency_key: str = Header(alias="idempotency-key")):
+    with store.connect() as db:
+        cached = db.execute("SELECT response FROM idempotency WHERE key = ?", (idempotency_key,)).fetchone()
+        if cached:
+            return json.loads(cached["response"])
+        row = db.execute("SELECT data FROM orders WHERE id = ?", (order_id,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "Order not found")
+        order_data = json.loads(row["data"])
+        address = body.get("address")
+        if not isinstance(address, dict) or not address:
+            raise HTTPException(422, "A non-empty address object is required")
+        order_data["shipping_address"] = address
+        response = {"order_id": order_id, "shipping_address": address, "status": "updated"}
+        db.execute("UPDATE orders SET data = ? WHERE id = ?", (json.dumps(order_data), order_id))
+        db.execute("INSERT INTO idempotency(key, response) VALUES (?, ?)",
+                   (idempotency_key, json.dumps(response)))
+    return response

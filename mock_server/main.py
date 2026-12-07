@@ -7,7 +7,8 @@ from fastapi.responses import PlainTextResponse
 
 from mock_server.db import database_path
 from mock_server.seed import seed_database
-from mock_server.routers import carrier, gorgias, shopify, tickets, approvals
+from mock_server.call_log import WriteCallLogMiddleware
+from mock_server.routers import carrier, diagnostics, gorgias, shopify, tickets, approvals
 
 POLICY_DIR = Path(__file__).parent / "data" / "policies"
 
@@ -19,6 +20,8 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="Picolo Agent Mock APIs", version="0.2.0", lifespan=lifespan)
+app.add_middleware(WriteCallLogMiddleware)
+app.include_router(diagnostics.router)
 app.include_router(shopify.router)
 app.include_router(tickets.router)
 app.include_router(approvals.router)

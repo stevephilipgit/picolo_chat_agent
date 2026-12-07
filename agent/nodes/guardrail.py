@@ -26,7 +26,7 @@ def guardrail(state: AgentState, confidence_threshold: float | None = None) -> d
         if amount is None and order.get("total_price") is not None:
             amount = int(Decimal(str(order["total_price"])) * 100)
         key = make_idempotency_key(int(state.ticket.raw["id"]), resolution)
-        actionable = resolution in {"refund", "replace", "reship", "cancel"}
+        actionable = resolution in {"refund", "replace", "reship", "cancel", "update_address"}
         reason = None
         if actionable and state.identity is not None and state.identity.verified is not True:
             reason = "Identity is not verified."

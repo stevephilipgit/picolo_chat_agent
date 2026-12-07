@@ -42,10 +42,19 @@ class WriteTools:
         )
         return WriteResult(response=response)
 
-    def escalate_ticket(self, ticket_id: int, idempotency_key: str, reason: str) -> WriteResult:
+    def update_address(self, order_id: int, idempotency_key: str, address: dict[str, Any]) -> WriteResult:
+        response = self.client.request_json(
+            "POST", f"/shopify/orders/{order_id}/address",
+            headers=self._headers(idempotency_key), json={"address": address},
+        )
+        return WriteResult(response=response)
+
+    def escalate_ticket(self, ticket_id: int, idempotency_key: str, reason: str,
+                        recommended_action: str | None = None) -> WriteResult:
         response = self.client.request_json(
             "POST", f"/gorgias/tickets/{ticket_id}/escalate",
-            headers=self._headers(idempotency_key), json={"reason": reason},
+            headers=self._headers(idempotency_key),
+            json={"reason": reason, "summary": reason, "recommended_action": recommended_action},
         )
         return WriteResult(response=response)
 

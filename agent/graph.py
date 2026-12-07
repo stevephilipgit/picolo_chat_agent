@@ -74,7 +74,11 @@ class GraphRuntime:
         self.checkpointer.setup()
         self.approval_store = ApprovalStore(str(path))
         if services is None:
-            client = ApiClient(api_base_url)
+            client = ApiClient(
+                api_base_url,
+                timeout=float(os.getenv("AGENT_API_TIMEOUT_SECONDS", "5")),
+                retries=int(os.getenv("AGENT_API_RETRIES", "2")),
+            )
             services = NodeServices(
                 llm=llm or default_llm(),
                 read_tools=ReadTools(client),
@@ -84,6 +88,10 @@ class GraphRuntime:
                 in {"1", "true", "yes", "on"},
             )
         services.approval_store = self.approval_store
+        services.writes_enabled = True
+        services.reply_delivery = lambda ticket_id, key, body: act_node.deliver_reply(
+            services, ticket_id, key, body,
+        )
         self.services = services
         self.graph = build_graph(services, self.checkpointer, self.approval_store)
 
@@ -152,7 +160,7 @@ def build_graph(services: NodeServices, checkpointer: SqliteSaver,
     ))
     builder.add_node("reply", lambda state: safe("reply", lambda: reply_node.reply(state, services)))
     builder.add_node("audit", lambda state: safe("audit", lambda: audit_node.audit(state)))
-    builder.add_node("failure_escalate", lambda state: _failure_escalation_node(state))
+    builder.add_node("failure_escalate", lambda state: _failure_escalation_node(state, services))
     builder.add_node("await_approval", lambda state: safe(
         "await_approval", lambda: approval_node.await_approval(state, services),
     ))
@@ -179,9 +187,8 @@ def build_graph(services: NodeServices, checkpointer: SqliteSaver,
         "guardrail",
         lambda state: (
             "failure" if state.errors else
-            "act" if state.guardrail and state.guardrail.passed else
             "approval" if state.guardrail and state.guardrail.approval_required else
-            "reply"
+            "act"
         ),
         {"failure": "failure_escalate", "act": "act", "approval": "await_approval", "reply": "reply"},
     )
@@ -248,8 +255,19 @@ def _escalation_update(node: str, error: Exception) -> dict[str, Any]:
     }
 
 
-def _failure_escalation_node(state: AgentState) -> dict[str, Any]:
+def _failure_escalation_node(state: AgentState, services: NodeServices) -> dict[str, Any]:
     update = _escalation_update("pipeline", RuntimeError("A prior node failed."))
     update["errors"] = state.errors
     update["audit"] = [*state.audit, *update["audit"]]
+    escalated = state.model_copy(update=update)
+    try:
+        action_update = act_node.act(escalated, services, _key_for(escalated))
+        escalated = escalated.model_copy(update=action_update)
+        reply_update = reply_node.reply(escalated, services)
+        return {**update, **action_update, **reply_update, "errors": state.errors}
+    except Exception as error:
+        return {
+            **update,
+            "errors": [*state.errors, f"failure_delivery: {type(error).__name__}: {error}"],
+        }
     return update

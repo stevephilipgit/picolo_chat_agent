@@ -31,6 +31,14 @@ def init_db(path: str | None = None) -> None:
         CREATE TABLE IF NOT EXISTS tracking (tracking_number TEXT PRIMARY KEY, data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS idempotency (key TEXT PRIMARY KEY, response TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS approvals (id INTEGER PRIMARY KEY, ticket_id INTEGER, status TEXT, approved_at TEXT, rejected_at TEXT);
+        CREATE TABLE IF NOT EXISTS write_calls (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            method TEXT NOT NULL,
+            path TEXT NOT NULL,
+            body TEXT NOT NULL,
+            idempotency_key TEXT,
+            timestamp TEXT NOT NULL
+        );
         """)
 
 
@@ -44,3 +52,29 @@ def all_rows(table: str, path: str | None = None) -> list[dict[str, Any]]:
     with connect(path) as db:
         rows = db.execute(f"SELECT data FROM {table}").fetchall()
     return [json.loads(row["data"]) for row in rows]
+
+
+def record_write_call(method: str, request_path: str, body: Any,
+                      idempotency_key: str | None, timestamp: str,
+                      path: str | None = None) -> None:
+    with connect(path) as db:
+        db.execute(
+            "INSERT INTO write_calls(method, path, body, idempotency_key, timestamp) VALUES (?, ?, ?, ?, ?)",
+            (method, request_path, json.dumps(body, default=str), idempotency_key, timestamp),
+        )
+
+
+def list_write_calls(path: str | None = None) -> list[dict[str, Any]]:
+    with connect(path) as db:
+        rows = db.execute(
+            "SELECT id, method, path, body, idempotency_key, timestamp FROM write_calls ORDER BY id"
+        ).fetchall()
+    return [
+        {**dict(row), "body": json.loads(row["body"])}
+        for row in rows
+    ]
+
+
+def reset_write_calls(path: str | None = None) -> None:
+    with connect(path) as db:
+        db.execute("DELETE FROM write_calls")
