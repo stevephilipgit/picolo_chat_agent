@@ -298,6 +298,32 @@ def _strip_reasoning(text: str) -> str:
     return _REASONING_BLOCK.sub("", text or "").strip()
 
 
+def _is_gpt_oss(model: str) -> bool:
+    return model in {"openai/gpt-oss-20b", "openai/gpt-oss-120b"}
+
+
+def _strict_json_schema(schema: type[BaseModel]) -> dict[str, Any]:
+    """Convert a Pydantic schema to Groq's strict structured-output subset."""
+    value = json.loads(json.dumps(schema.model_json_schema()))
+
+    def normalize(node: Any) -> None:
+        if isinstance(node, list):
+            for child in node:
+                normalize(child)
+        elif isinstance(node, dict):
+            node.pop("title", None)
+            node.pop("default", None)
+            for child in node.values():
+                normalize(child)
+            properties = node.get("properties")
+            if node.get("type") == "object" and isinstance(properties, dict):
+                node["required"] = list(properties)
+                node["additionalProperties"] = False
+
+    normalize(value)
+    return value
+
+
 class GroqLLM:
     """OpenAI-compatible Groq provider with 429 backoff support."""
 
@@ -451,9 +477,22 @@ class GroqLLM:
                 task,
                 model=selected,
                 messages=messages,
-                response_format={"type": "json_object"},
+                response_format=(
+                    {
+                        "type": "json_schema",
+                        "json_schema": {
+                            "name": re.sub(r"[^a-zA-Z0-9_-]", "_", schema.__name__).lower(),
+                            "strict": True,
+                            "schema": _strict_json_schema(schema),
+                        },
+                    }
+                    if _is_gpt_oss(selected)
+                    else {"type": "json_object"}
+                ),
                 temperature=0,
                 max_tokens=_MAX_TOKENS_BY_TASK.get(task, 1200),
+                **({"extra_body": {"reasoning_format": "hidden", "reasoning_effort": "low"}}
+                   if _is_gpt_oss(selected) else {}),
             )
             latency = int((time.perf_counter() - started) * 1000)
             self._record_usage(task, selected, response=response, latency_ms=latency)
@@ -484,6 +523,8 @@ class GroqLLM:
             messages=self._messages(system_prompt, payload),
             temperature=0,
             max_tokens=_MAX_TOKENS_BY_TASK.get(task, 1200),
+            **({"extra_body": {"reasoning_format": "hidden", "reasoning_effort": "low"}}
+               if _is_gpt_oss(selected) else {}),
         )
         latency = int((time.perf_counter() - started) * 1000)
         self._record_usage(task, selected, response=response, latency_ms=latency)

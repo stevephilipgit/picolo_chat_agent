@@ -92,6 +92,20 @@ def test_groq_structured_selects_fast_model_and_records_tokens():
     assert llm.usage[-1].output_tokens == 7
 
 
+def test_gpt_oss_uses_strict_schema_and_hides_reasoning():
+    llm = _groq([_Response(VALID_CLASSIFICATION)], model="openai/gpt-oss-120b",
+                fast_model="openai/gpt-oss-20b")
+    llm.generate_structured("classify", "system text", {}, Classification, "ignored")
+    call = llm._client.chat.completions.calls[0]
+    assert call["model"] == "openai/gpt-oss-20b"
+    assert call["response_format"]["type"] == "json_schema"
+    schema = call["response_format"]["json_schema"]
+    assert schema["strict"] is True
+    assert schema["schema"]["required"] == ["intents", "order_id", "sentiment", "urgency"]
+    assert schema["schema"]["additionalProperties"] is False
+    assert call["extra_body"] == {"reasoning_format": "hidden", "reasoning_effort": "low"}
+
+
 def test_groq_strips_reasoning_before_validation():
     llm = _groq([_Response(" thinkingwaffle</think>" + VALID_CLASSIFICATION)])
     result = llm.generate_structured("classify", "s", {}, Classification, "m")
