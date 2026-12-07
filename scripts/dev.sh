@@ -1,37 +1,24 @@
-#!/bin/bash
-# Shell script to run picolo-agent locally (without Docker)
-# This sets up a virtual environment, installs dependencies, and starts the mock server
+#!/usr/bin/env bash
+set -euo pipefail
 
-BASE_DIR="."
-VENV_DIR="$BASE_DIR/venv"
-
-# Create virtual environment if it doesn't exist
-if [ ! -d "$VENV_DIR" ]; then
-    echo "Creating virtual environment..."
-    python3 -m venv "$VENV_DIR"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+VENV="$ROOT/.venv"
+if [[ ! -x "$VENV/bin/python" ]]; then
+  python3 -m venv "$VENV"
 fi
+source "$VENV/bin/activate"
+python -m pip install -r requirements.txt
 
-# Activate virtual environment
-source "$VENV_DIR/bin/activate"
-
-# Install dependencies
-echo "Installing dependencies..."
-pip install -r requirements.txt
-
-# Start the mock server in the background
-echo "Starting mock server..."
-python3 -m mock_server.main &
-
-# Wait a moment for the server to start
-sleep 2
-
-# Display success message
-echo "=== picolo-agent development environment ==="
-echo "Mock API running at http://localhost:8000"
-echo "API docs at http://localhost:8000/docs"
-echo "Press Ctrl+C to stop the server and deactivate"
-
-# Wait for interrupt
-trap 'echo "Stopping mock server..."; kill %1 2>/dev/null; deactivate' INT
-wait
-deactivate
+uvicorn mock_server.main:app --host 127.0.0.1 --port 8000 &
+MOCK_PID=$!
+uvicorn agent.api:app --host 127.0.0.1 --port 8081 &
+AGENT_PID=$!
+cleanup() {
+  kill "$AGENT_PID" "$MOCK_PID" 2>/dev/null || true
+  wait "$AGENT_PID" "$MOCK_PID" 2>/dev/null || true
+}
+trap cleanup EXIT INT TERM
+echo "Mock API: http://127.0.0.1:8000"
+echo "Agent UI: http://127.0.0.1:8081/ui/"
+wait -n "$MOCK_PID" "$AGENT_PID"
