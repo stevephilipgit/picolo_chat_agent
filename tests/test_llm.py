@@ -78,17 +78,19 @@ def test_anthropic_tool_schema_is_closed_and_requires_every_field():
 
 
 def test_groq_smoke_test_skipped_by_default():
-    """Smoke test for GroqLLM - skipped by default, runs only if GROQ_API_KEY is set."""
+    """Live Groq smoke test. Only runs with an explicit RUN_LIVE=1 opt-in."""
     import os
-    if not os.getenv("GROQ_API_KEY"):
-        pytest.skip("GROQ_API_KEY not set")
-    from agent.llm import GroqLLM, ModelSettings
-    llm = GroqLLM(model=os.getenv("GROQ_MODEL", "mixtral-8x7b-32768"))
+    if os.getenv("RUN_LIVE") != "1" or not os.getenv("GROQ_API_KEY"):
+        pytest.skip("live Groq smoke test requires RUN_LIVE=1 and GROQ_API_KEY")
+    from agent.llm import GroqLLM
+    from agent.state import Classification
+    llm = GroqLLM()
     result = llm.generate_structured(
         "classify",
         "Extract intent and order ID.",
-        {"ticket_text_untrusted_start": "<UNTRUSTED>", "subject": "test", "body": "test", "email": "test@test.com", "channel": "email", "ticket_text_untrusted_end": "</UNTRUSTED>"},
-        type("Classification", (object,), {"order_id": 0, "intents": []})(),
+        {"ticket_text_untrusted_start": "<UNTRUSTED>", "subject": "test", "body": "test",
+         "email": "test@test.com", "channel": "email", "ticket_text_untrusted_end": "</UNTRUSTED>"},
+        Classification,
         "test-model",
     )
     assert result is not None
