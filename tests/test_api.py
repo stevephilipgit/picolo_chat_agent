@@ -127,6 +127,12 @@ def test_approval_reject_unknown_double_and_revalidation_abort(tmp_path):
     assert client.post("/approvals/missing/approve").status_code == 404
     assert client.post("/approvals/missing/reject").status_code == 404
 
+    rejected = runtime.approval_store.ensure_pending(5002, "cancel", "summary", "review", "key-2")
+    assert client.post(f"/approvals/{rejected.approval_id}/reject").status_code == 200
+    assert runtime.approval_store.get(rejected.approval_id).status == "rejected"
+    assert client.post(f"/approvals/{rejected.approval_id}/reject").status_code == 409
+    assert client.post(f"/approvals/{rejected.approval_id}/approve").status_code == 409
+
 
 def test_api_payload_errors_and_size_limit(tmp_path):
     client = api_client(RuntimeStub(tmp_path / "agent.db"))
