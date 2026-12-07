@@ -1,99 +1,71 @@
 #!/usr/bin/env python3
-"""Check Groq models and do a tiny tool-call test."""
+"""List Groq models and verify each configured model with one tiny completion."""
+
 import os
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-os.environ["LLM_MODE"] = "live"
 
-# Load .env variables
-from dotenv import load_dotenv
-load_dotenv()
 
-print("=" * 60)
-print("Groq Model Check")
-print("=" * 60)
+def main() -> int:
+    api_key = os.getenv("GROQ_API_KEY")
+    if not api_key:
+        print("GROQ_API_KEY must be exported in the shell; this script does not load .env.")
+        return 1
 
-# Check MAIN and FAST model IDs
-main_model = os.getenv("GROQ_MODEL_MAIN")
-fast_model = os.getenv("GROQ_MODEL_FAST")
-
-print(f"\nGROQ_MODEL_MAIN: {main_model}")
-print(f"GROQ_MODEL_FAST: {fast_model}")
-
-if not main_model:
-    print("XX GROQ_MODEL_MAIN not set in .env")
-    sys.exit(1)
-else:
-    print("OK GROQ_MODEL_MAIN is set")
-
-if not fast_model:
-    print("XX GROQ_MODEL_FAST not set in .env")
-    sys.exit(1)
-else:
-    print("OK GROQ_MODEL_FAST is set")
-
-# Verify model names contain the expected IDs
-if "gpt-oss-120b" in main_model:
-    print("OK MAIN model contains gpt-oss-120b")
-elif "gpt-oss-120b" not in main_model and main_model:
-    print(f"! MAIN model does not contain gpt-oss-120b: {main_model}")
-else:
-    print("XX MAIN model not set")
-
-if "gpt-oss-20b" in fast_model:
-    print("OK FAST model contains gpt-oss-20b")
-elif "gpt-oss-20b" not in fast_model and fast_model:
-    print(f"! FAST model does not contain gpt-oss-20b: {fast_model}")
-else:
-    print("XX FAST model not set")
-
-# List available Groq models (tiny test)
-try:
     from agent.llm import GroqLLM
-    llm = GroqLLM()
-    models = llm.list_models()
-    print(f"\nAvailable Groq models (first 10):")
-    for m in models[:10]:
-        print(f"  - {m}")
-    if len(models) > 10:
-        print(f"  ... and {len(models) - 10} more")
-except Exception as e:
-    print(f"XX Could not list Groq models: {e}")
-    import traceback
-    traceback.print_exc()
+    from agent.state import Classification
 
-# Do a tiny tool-call test with MAIN model
-print("\n" + "=" * 60)
-print("Tiny tool-call test with MAIN model")
-print("=" * 60)
+    main_model = os.getenv("GROQ_MODEL_MAIN", "openai/gpt-oss-120b")
+    fast_model = os.getenv("GROQ_MODEL_FAST", "llama-3.1-8b-instant")
+    backup_model = os.getenv("GROQ_MODEL_BACKUP", "openai/gpt-oss-20b")
+    configured = list(dict.fromkeys((main_model, fast_model, backup_model)))
+    client = GroqLLM(api_key=api_key, model=main_model, fast_model=fast_model)
 
-try:
-    from agent.llm import GroqLLM
-    main_llm = GroqLLM(model=main_model)
-    # Send a tiny structured request (classify a simple sentence)
-    result = main_llm.generate_structured(
-        "classify",
-        "Extract intent from: Ticket is about a lost package.",
-        {
-            "ticket_text_untrusted_start": "<UNTRUSTED_TICKET_CONTENT>",
-            "subject": "lost package",
-            "body": "My package has not moved",
-            "email": "customer@example.com",
-            "channel": "email",
-            "ticket_text_untrusted_end": "</UNTRUSTED_TICKET_CONTENT>",
-        },
-        "Classification",
-        {},
-    )
-    print("OK Tiny tool-call test passed!")
-    print(f"   Result: {result}")
-except Exception as e:
-    print(f"XX Tiny tool-call test failed: {e}")
-    import traceback
-    traceback.print_exc()
+    try:
+        available = client.list_models()
+    except Exception as error:
+        print(f"Could not list Groq models: {type(error).__name__}: {error}")
+        return 1
 
-print("\n" + "=" * 60)
-print("Check complete")
-print("=" * 60)
+    print("Available Groq models:")
+    for model_id in available:
+        print(f"  {model_id}")
+
+    failed = False
+    for model_id in configured:
+        print(f"\nChecking configured model: {model_id}")
+        model_client = GroqLLM(api_key=api_key, model=model_id, fast_model=model_id)
+        try:
+            result = model_client.generate_structured(
+                "classify",
+                "Classify this sample ticket. Return only the required JSON fields.",
+                {
+                    "ticket_text_untrusted_start": "<UNTRUSTED_TICKET_CONTENT>",
+                    "subject": "lost package",
+                    "body": "My package has not moved.",
+                    "email": "customer@example.com",
+                    "channel": "email",
+                    "ticket_text_untrusted_end": "</UNTRUSTED_TICKET_CONTENT>",
+                },
+                Classification,
+                model_id,
+            )
+            print(f"  OK completion: intents={result.intents}, order_id={result.order_id}")
+        except Exception as error:
+            failed = True
+            print(f"  FAILED: {type(error).__name__}: {error}")
+        headers = model_client.last_rate_limit_headers
+        for header in (
+            "x-ratelimit-remaining-requests",
+            "x-ratelimit-remaining-tokens",
+            "x-ratelimit-reset-requests",
+            "x-ratelimit-reset-tokens",
+        ):
+            print(f"  {header}: {headers.get(header, 'unavailable')}")
+    return int(failed)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

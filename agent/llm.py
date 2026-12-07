@@ -7,6 +7,8 @@ import logging
 import os
 import re
 import time
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from collections import defaultdict, deque
 from dataclasses import dataclass
 from threading import Lock
@@ -24,6 +26,7 @@ from agent.state import Classification, NormalizedTicket
 
 logger = logging.getLogger(__name__)
 ModelT = TypeVar("ModelT", bound=BaseModel)
+_MAX_TOKENS_BY_TASK = {"classify": 150, "decide": 400, "reply": 500}
 
 
 class StructuredOutputError(RuntimeError):
@@ -171,7 +174,7 @@ class AnthropicLLM:
                 raise DailyBudgetExceeded("Daily LLM request budget exhausted")
             return self._client.messages.create(
                 model=model,
-                max_tokens=1200,
+                max_tokens=_MAX_TOKENS_BY_TASK.get(task, 1200),
                 system=system_prompt,
                 messages=[{"role": "user", "content": json.dumps(payload, default=str)}],
                 tools=[{
@@ -209,7 +212,7 @@ class AnthropicLLM:
                 raise DailyBudgetExceeded("Daily LLM request budget exhausted")
             message = self._client.messages.create(
                 model=model,
-                max_tokens=1200,
+                max_tokens=_MAX_TOKENS_BY_TASK.get(task, 1200),
                 system=system_prompt,
                 messages=[{"role": "user", "content": json.dumps(payload, default=str)}],
             )
@@ -233,8 +236,9 @@ class AnthropicLLM:
         with self._usage_lock:
             self.usage.append(usage)
         logger.info(
-            "llm_call task=%s model=%s input_tokens=%d output_tokens=%d latency_ms=%d",
-            task, model, usage.input_tokens, usage.output_tokens, usage.latency_ms,
+            "llm_call task=%s model=%s requested_tokens=%d input_tokens=%d output_tokens=%d latency_ms=%d",
+            task, model, _MAX_TOKENS_BY_TASK.get(task, 1200), usage.input_tokens,
+            usage.output_tokens, usage.latency_ms,
         )
 
 
@@ -287,7 +291,6 @@ class FakeLLM:
 _REASONING_BLOCK = re.compile(
     r"(?is)(?:<think(?:ing)?>.*?</think(?:ing)>|^\s*(?:thinking|reasoning|analysis).*?</think>)\s*"
 )
-_MAX_TOKENS_BY_TASK = {"classify": 150, "decide": 400, "reply": 500}
 
 
 def _strip_reasoning(text: str) -> str:
@@ -315,6 +318,8 @@ class GroqLLM:
         )
         self.calls: list[dict[str, Any]] = []
         self.usage: list[LLMUsage] = []
+        self.last_rate_limit_headers: dict[str, str] = {}
+        self._next_request_at = 0.0
         self._usage_lock = Lock()
 
     def list_models(self) -> list[str]:
@@ -335,7 +340,29 @@ class GroqLLM:
         try:
             return max(0.0, float(value))
         except (TypeError, ValueError):
+            duration = GroqLLM._header_delay(str(value))
+            if duration is not None:
+                return duration
+            try:
+                retry_at = parsedate_to_datetime(str(value))
+                if retry_at.tzinfo is None:
+                    retry_at = retry_at.replace(tzinfo=timezone.utc)
+                return max(0.0, (retry_at - datetime.now(timezone.utc)).total_seconds())
+            except (TypeError, ValueError, OverflowError):
+                return None
+
+    @staticmethod
+    def _header_delay(value: str | None) -> float | None:
+        if value is None:
             return None
+        try:
+            return max(0.0, float(value))
+        except ValueError:
+            parts = re.findall(r"([0-9]*\.?[0-9]+)\s*(ms|s|m|h)", value.lower())
+            if not parts:
+                return None
+            factors = {"ms": 0.001, "s": 1, "m": 60, "h": 3600}
+            return sum(float(amount) * factors[unit] for amount, unit in parts)
 
     def _call_with_backoff(self, func, task: str, **kwargs: Any) -> Any:
         """Call the LLM, honoring Retry-After on 429 then exponential backoff."""
@@ -344,8 +371,17 @@ class GroqLLM:
             try:
                 if not reserve_daily_request():
                     raise DailyBudgetExceeded("Daily LLM request budget exhausted")
+                wait_for = self._next_request_at - time.monotonic()
+                if wait_for > 0:
+                    logger.info("groq_rate_limit_wait task=%s seconds=%.3f", task, wait_for)
+                    time.sleep(wait_for)
                 response = func(**kwargs)
-                headers = getattr(response, "_headers", {}) or {}
+                headers = {str(k).lower(): str(v) for k, v in (getattr(response, "_headers", {}) or {}).items()}
+                observed_headers = {
+                    key: value for key, value in headers.items() if key.startswith("x-ratelimit-")
+                }
+                if observed_headers:
+                    self.last_rate_limit_headers = observed_headers
                 remaining = headers.get("x-ratelimit-remaining-requests")
                 remaining_tokens = headers.get("x-ratelimit-remaining-tokens")
                 reset_requests = headers.get("x-ratelimit-reset-requests")
@@ -355,9 +391,21 @@ class GroqLLM:
                     "reset_requests=%s reset_tokens=%s",
                     task, remaining, remaining_tokens, reset_requests, reset_tokens,
                 )
+                if remaining == "0" or remaining_tokens == "0":
+                    delays = []
+                    if remaining == "0":
+                        delays.append(self._header_delay(reset_requests))
+                    if remaining_tokens == "0":
+                        delays.append(self._header_delay(reset_tokens))
+                    delay = max((item for item in delays if item is not None), default=0.0)
+                    self._next_request_at = max(self._next_request_at, time.monotonic() + delay)
                 return response
             except openai.RateLimitError as error:
-                headers = getattr(getattr(error, "response", None), "headers", {}) or {}
+                headers = {str(k).lower(): str(v) for k, v in
+                           (getattr(getattr(error, "response", None), "headers", {}) or {}).items()}
+                self.last_rate_limit_headers = {
+                    key: value for key, value in headers.items() if key.startswith("x-ratelimit-")
+                }
                 logger.warning(
                     "groq_rate_limit task=%s remaining_requests=%s remaining_tokens=%s "
                     "reset_requests=%s reset_tokens=%s",

@@ -38,9 +38,10 @@ class _Choice:
 
 
 class _Response:
-    def __init__(self, content, prompt=11, completion=7):
+    def __init__(self, content, prompt=11, completion=7, headers=None):
         self.choices = [_Choice(content)]
         self.usage = _Usage(prompt, completion)
+        self._headers = headers or {}
 
 
 class _Completions:
@@ -116,6 +117,28 @@ def test_groq_text_strips_reasoning():
     text = llm.generate_text("reply", "s", {}, "m")
     assert text == "Here is your reply."
     assert llm._client.chat.completions.calls[0]["max_tokens"] == 500
+
+
+def test_groq_logs_rate_headers_and_waits_before_next_request(monkeypatch, caplog):
+    import agent.llm as llm_mod
+
+    caplog.set_level("INFO")
+    slept = []
+    monkeypatch.setattr(llm_mod.time, "sleep", lambda seconds: slept.append(seconds))
+    llm = _groq([
+        _Response(VALID_CLASSIFICATION, headers={
+            "X-RateLimit-Remaining-Requests": "0",
+            "X-RateLimit-Remaining-Tokens": "700",
+            "X-RateLimit-Reset-Requests": "2s",
+            "X-RateLimit-Reset-Tokens": "1m",
+        }),
+        _Response(VALID_CLASSIFICATION),
+    ])
+    llm.generate_structured("classify", "", {}, Classification, "m")
+    llm.generate_structured("classify", "", {}, Classification, "m")
+    assert slept and slept[0] > 0
+    assert llm.last_rate_limit_headers["x-ratelimit-remaining-requests"] == "0"
+    assert "remaining_tokens=700" in caplog.text
 
 
 class _RateHeaders:

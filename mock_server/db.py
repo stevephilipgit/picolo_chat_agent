@@ -5,11 +5,6 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
-from dotenv import load_dotenv
-
-load_dotenv()
-
-
 def database_path() -> str:
     return os.getenv("DATABASE_PATH", "./data/picolo.db")
 

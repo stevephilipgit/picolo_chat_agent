@@ -31,6 +31,7 @@ async def controlled_http_behaviors(request, call_next):
 @pytest.fixture(scope="module")
 def live_mock_server(tmp_path_factory):
     database = tmp_path_factory.mktemp("mock-api") / "tools.db"
+    previous_database = os.environ.get("DATABASE_PATH")
     os.environ["DATABASE_PATH"] = str(database)
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
@@ -48,7 +49,10 @@ def live_mock_server(tmp_path_factory):
     yield f"http://127.0.0.1:{port}"
     server.should_exit = True
     thread.join(timeout=5)
-    os.environ.pop("DATABASE_PATH", None)
+    if previous_database is None:
+        os.environ.pop("DATABASE_PATH", None)
+    else:
+        os.environ["DATABASE_PATH"] = previous_database
 
 
 def test_read_wrappers_over_real_http(live_mock_server):

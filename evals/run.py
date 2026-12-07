@@ -96,6 +96,8 @@ def run_scenario(scenario: dict, llm_mode: str = "replay") -> dict:
         "tokens_used": 0,
     }
 
+    # Initialize schema even when tests invoke an isolated scenario directly.
+    init_mock_db()
     # Reset DB for isolated run
     clear_tickets()
 

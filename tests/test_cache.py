@@ -65,22 +65,15 @@ def test_token_usage_tracking():
     assert usage["fast"] == 75
 
 
-def test_fallback_chain_models():
-    """Test that MAIN and FAST model configs are correct."""
-    from agent.llm import ModelSettings
+def test_fallback_chain_models(monkeypatch):
+    """MAIN/FAST routing is driven by env, never by the local .env file."""
+    from agent.llm import GroqLLM
 
-    settings = ModelSettings.from_env()
-    main_model = os.getenv("GROQ_MODEL_MAIN")
-    fast_model = os.getenv("GROQ_MODEL_FAST")
-
-    assert main_model is not None, "GROQ_MODEL_MAIN not set"
-    # fast_model is not None, "GROQ_MODEL_FAST not set"
-
-    # MAIN should be the higher-cap model (120b)
-    assert "gpt-oss-120b" in main_model, "MAIN should be gpt-oss-120b"
-
-    # FAST should be the faster model (20b)
-    assert "gpt-oss-20b" in fast_model, "FAST should be gpt-oss-20b"
+    monkeypatch.setenv("GROQ_MODEL_MAIN", "openai/gpt-oss-120b")
+    monkeypatch.setenv("GROQ_MODEL_FAST", "openai/gpt-oss-20b")
+    llm = GroqLLM(api_key="test-key")
+    assert "gpt-oss-120b" in llm._select_model("decide")
+    assert "gpt-oss-20b" in llm._select_model("classify")
 
 
 def test_api_routes_exist():
