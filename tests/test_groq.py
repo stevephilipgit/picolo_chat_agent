@@ -3,6 +3,7 @@ import pytest
 from agent import llm_cache
 from agent.llm import (
     CacheMissError,
+    DailyBudgetExceeded,
     FallbackLLM,
     FakeLLM,
     GroqLLM,
@@ -85,6 +86,7 @@ def test_groq_structured_selects_fast_model_and_records_tokens():
     assert call["model"] == "fast-model"
     assert call["messages"][0] == {"role": "system", "content": "system text"}
     assert call["response_format"] == {"type": "json_object"}
+    assert call["max_tokens"] == 150
     assert llm.usage[-1].input_tokens == 11
     assert llm.usage[-1].output_tokens == 7
 
@@ -113,6 +115,7 @@ def test_groq_text_strips_reasoning():
     llm = _groq([_Response(" thinkinginternal plan</think>Here is your reply.")])
     text = llm.generate_text("reply", "s", {}, "m")
     assert text == "Here is your reply."
+    assert llm._client.chat.completions.calls[0]["max_tokens"] == 500
 
 
 class _RateHeaders:
@@ -175,7 +178,21 @@ def test_build_llm_requires_known_mode():
 def test_build_llm_without_key_falls_back_to_fake(monkeypatch):
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.setenv("LLM_PROVIDER", "groq")
-    assert isinstance(build_llm("live"), FakeLLM)
+    chain = build_llm("live")
+    assert isinstance(chain, FallbackLLM)
+    assert isinstance(chain._providers[0], ReplayLLM)
+
+
+def test_build_llm_uses_main_fast_backup_order(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    monkeypatch.setenv("LLM_PROVIDER", "groq")
+    monkeypatch.setenv("GROQ_MODEL_MAIN", "main")
+    monkeypatch.setenv("GROQ_MODEL_FAST", "fast")
+    monkeypatch.setenv("GROQ_MODEL_BACKUP", "backup")
+    llm = build_llm("live")
+    assert isinstance(llm, FallbackLLM)
+    assert [p._model for p in llm._providers[:2]] == ["main", "backup"]
+    assert llm._providers[0]._fast_model == "fast"
 
 
 class _BoomLLM:
@@ -233,3 +250,35 @@ def test_replay_llm_reads_cache_and_misses_raise():
                                             Classification, "m")
     finally:
         llm_cache.set_mode("live")
+
+
+def test_daily_request_budget_blocks_provider_without_crashing_fallback(monkeypatch, tmp_path):
+    monkeypatch.setenv("AGENT_DATABASE_PATH", str(tmp_path / "agent.db"))
+    monkeypatch.setenv("LLM_DAILY_REQUEST_BUDGET", "0")
+    llm = _groq([])
+    cached = Classification(intents=["refund"], order_id=5, sentiment="x", urgency="low")
+    payload = {"body": "budget fallback"}
+    llm_cache.set_mode("live")
+    llm_cache.record("classify", [payload], Classification,
+                     {"__structured__": cached.model_dump(mode="json")})
+    try:
+        chain = FallbackLLM([llm, ReplayLLM()])
+        result = chain.generate_structured("classify", "", payload, Classification, "m")
+        assert result.order_id == 5
+        assert llm._client.chat.completions.calls == []
+    finally:
+        llm_cache._replay_cache.clear()
+
+
+def test_daily_request_budget_counts_live_requests(monkeypatch, tmp_path):
+    import sqlite3
+    import agent.llm as llm_mod
+
+    monkeypatch.setenv("AGENT_DATABASE_PATH", str(tmp_path / "agent.db"))
+    monkeypatch.setenv("LLM_DAILY_REQUEST_BUDGET", "1")
+    llm = _groq([_Response(VALID_CLASSIFICATION)])
+    assert llm.generate_structured("classify", "", {}, Classification, "m").order_id == 1001
+    with pytest.raises(DailyBudgetExceeded):
+        llm.generate_structured("classify", "", {}, Classification, "m")
+    with sqlite3.connect(tmp_path / "agent.db") as db:
+        assert db.execute("SELECT count FROM llm_daily_requests").fetchone()[0] == 1

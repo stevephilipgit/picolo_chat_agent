@@ -12,7 +12,6 @@ from dataclasses import dataclass
 from threading import Lock
 from typing import Any, Protocol, TypeVar
 
-from dotenv import load_dotenv
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 try:
@@ -23,7 +22,6 @@ except ImportError:  # pragma: no cover - openai is an optional dependency
 from agent.schemas import Resolution
 from agent.state import Classification, NormalizedTicket
 
-load_dotenv()
 logger = logging.getLogger(__name__)
 ModelT = TypeVar("ModelT", bound=BaseModel)
 
@@ -34,6 +32,35 @@ class StructuredOutputError(RuntimeError):
 
 class LLMCallError(RuntimeError):
     """The provider could not complete a model call."""
+
+
+class DailyBudgetExceeded(LLMCallError):
+    """The persistent daily provider request budget is exhausted."""
+
+
+def reserve_daily_request() -> bool:
+    """Atomically reserve one live provider call in the agent's UTC daily budget."""
+    import sqlite3
+    from datetime import datetime, timezone
+    from pathlib import Path
+
+    limit = max(0, int(os.getenv("LLM_DAILY_REQUEST_BUDGET", "80")))
+    path = Path(os.getenv("AGENT_DATABASE_PATH", "agent_data/agent.db"))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    today = datetime.now(timezone.utc).date().isoformat()
+    with sqlite3.connect(str(path), timeout=10) as db:
+        db.execute("CREATE TABLE IF NOT EXISTS llm_daily_requests (day TEXT PRIMARY KEY, count INTEGER NOT NULL)")
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT count FROM llm_daily_requests WHERE day = ?", (today,)).fetchone()
+        count = row[0] if row else 0
+        if count >= limit:
+            return False
+        db.execute(
+            "INSERT INTO llm_daily_requests(day, count) VALUES (?, 1) "
+            "ON CONFLICT(day) DO UPDATE SET count = count + 1",
+            (today,),
+        )
+    return True
 
 
 class ModelSettings(BaseModel):
@@ -140,6 +167,8 @@ class AnthropicLLM:
         schema: type[BaseModel], model: str, attempt: int,
     ) -> Any:
         try:
+            if not reserve_daily_request():
+                raise DailyBudgetExceeded("Daily LLM request budget exhausted")
             return self._client.messages.create(
                 model=model,
                 max_tokens=1200,
@@ -176,6 +205,8 @@ class AnthropicLLM:
     ) -> str:
         started = time.perf_counter()
         try:
+            if not reserve_daily_request():
+                raise DailyBudgetExceeded("Daily LLM request budget exhausted")
             message = self._client.messages.create(
                 model=model,
                 max_tokens=1200,
@@ -311,6 +342,8 @@ class GroqLLM:
         retries = 0
         while retries <= self._max_retries:
             try:
+                if not reserve_daily_request():
+                    raise DailyBudgetExceeded("Daily LLM request budget exhausted")
                 response = func(**kwargs)
                 headers = getattr(response, "_headers", {}) or {}
                 remaining = headers.get("x-ratelimit-remaining-requests")
@@ -324,6 +357,16 @@ class GroqLLM:
                 )
                 return response
             except openai.RateLimitError as error:
+                headers = getattr(getattr(error, "response", None), "headers", {}) or {}
+                logger.warning(
+                    "groq_rate_limit task=%s remaining_requests=%s remaining_tokens=%s "
+                    "reset_requests=%s reset_tokens=%s",
+                    task,
+                    headers.get("x-ratelimit-remaining-requests"),
+                    headers.get("x-ratelimit-remaining-tokens"),
+                    headers.get("x-ratelimit-reset-requests"),
+                    headers.get("x-ratelimit-reset-tokens"),
+                )
                 if retries < self._max_retries:
                     header_wait = self._retry_after_seconds(error)
                     wait_time = header_wait if header_wait is not None else self._backoff_factor ** retries
@@ -437,7 +480,7 @@ class ReplayLLM:
         schema: type[ModelT], model: str,
     ) -> ModelT:
         self.calls.append({"task": task, "payload": payload, "model": model})
-        entry = self._cache.get(task, [payload], schema)
+        entry = self._cache.get_any(task, [payload], schema)
         if entry is None:
             raise CacheMissError(f"No recorded response for task {task}")
         data = entry.get("__structured__", entry) if isinstance(entry, dict) else entry
@@ -449,7 +492,7 @@ class ReplayLLM:
         self, task: str, system_prompt: str, payload: dict[str, Any], model: str,
     ) -> str:
         self.calls.append({"task": task, "payload": payload, "model": model})
-        entry = self._cache.get(task, [payload], "text")
+        entry = self._cache.get_any(task, [payload], "text")
         if not isinstance(entry, dict) or "__text__" not in entry:
             raise CacheMissError(f"No recorded text response for task {task}")
         self.usage.append(LLMUsage(task, model, 0, 0, 0))
@@ -496,13 +539,14 @@ class FallbackLLM:
         errors: list[Exception] = []
         for provider in self._providers:
             before = len(getattr(provider, "usage", []))
+            calls_before = len(getattr(provider, "calls", []))
             try:
                 result = getattr(provider, method)(*args, **kwargs)
             except Exception as error:  # noqa: BLE001 - try the next provider
                 errors.append(error)
                 continue
             self.usage.extend(getattr(provider, "usage", [])[before:])
-            self.calls.extend(getattr(provider, "calls", []))
+            self.calls.extend(getattr(provider, "calls", [])[calls_before:])
             return result
         raise LLMCallError(
             "All LLM providers failed: " + "; ".join(f"{type(e).__name__}: {e}" for e in errors)
@@ -523,7 +567,7 @@ class FallbackLLM:
 def build_llm(mode: str | None = None) -> LLM:
     """Build the configured provider for LLM_MODE: fake|replay|record|live.
 
-    live/record use LLM_PROVIDER (groq|anthropic). live tries MAIN -> FAST ->
+    live/record use LLM_PROVIDER (groq|anthropic). live tries MAIN -> BACKUP ->
     replay cache and finally raises so the graph routes to human escalation.
     """
     mode = (mode or os.getenv("LLM_MODE", "live")).lower()
@@ -545,12 +589,12 @@ def build_llm(mode: str | None = None) -> LLM:
 
     primary = make()
     if primary is None:
-        logger.warning("LLM_MODE=%s but no %s API key; falling back to FakeLLM", mode, provider)
-        return FakeLLM()
+        logger.warning("LLM_MODE=%s but no %s API key; trying replay cache", mode, provider)
+        return FallbackLLM([ReplayLLM()])
     if mode == "record":
         return RecordingLLM(primary)
-    fast_model = os.getenv("GROQ_MODEL_FAST")
-    secondary = make(fast_model, fast_model) if fast_model else None
+    backup_model = os.getenv("GROQ_MODEL_BACKUP")
+    secondary = make(backup_model, backup_model) if backup_model else None
     chain: list[LLM] = [primary]
     if secondary is not None and secondary is not primary:
         chain.append(secondary)

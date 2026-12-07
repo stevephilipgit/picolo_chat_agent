@@ -13,7 +13,7 @@ from langgraph.types import Command
 
 from agent.approvals import ApprovalStore
 from agent.idempotency import make_idempotency_key
-from agent.llm import AnthropicLLM, FakeLLM, LLM, ModelSettings
+from agent.llm import build_llm, LLM, ModelSettings
 from agent.nodes import act as act_node
 from agent.nodes import audit as audit_node
 from agent.nodes import approval as approval_node
@@ -54,11 +54,8 @@ def initial_state(ticket: dict[str, Any]) -> AgentState:
 
 
 def default_llm() -> LLM:
-    import os
-
-    if os.getenv("ANTHROPIC_API_KEY"):
-        return AnthropicLLM()
-    return FakeLLM()
+    """Pick the provider from LLM_MODE/LLM_PROVIDER (fake|replay|record|live)."""
+    return build_llm()
 
 
 class GraphRuntime:
@@ -83,6 +80,8 @@ class GraphRuntime:
                 read_tools=ReadTools(client),
                 settings=ModelSettings.from_env(),
                 confidence_threshold=float(os.getenv("CONFIDENCE_THRESHOLD", "0.80")),
+                investigation_llm_loop=os.getenv("INVESTIGATE_LLM_LOOP", "0").strip().lower()
+                in {"1", "true", "yes", "on"},
             )
         services.approval_store = self.approval_store
         self.services = services

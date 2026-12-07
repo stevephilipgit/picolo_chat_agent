@@ -78,6 +78,7 @@ class StubReadTools:
 
 
 def services(llm, read=None, **kwargs):
+    kwargs.setdefault("investigation_llm_loop", True)
     return NodeServices(llm=llm, read_tools=read or StubReadTools(), settings=SETTINGS, **kwargs)
 
 
@@ -131,6 +132,23 @@ def test_investigator_uses_read_tools_and_attaches_source_refs():
     assert all(fact.source_ref for fact in evidence.past_tickets)
     assert all(chunk.source and chunk.rule_id for chunk in evidence.policy_chunks)
     assert result["audit"][-1].node == "investigate"
+
+
+def test_investigator_llm_loop_disabled_by_default_setting_keeps_code_fetching():
+    llm = FakeLLM()
+    reader = StubReadTools()
+    result = investigate(state(), services(llm, reader, investigation_llm_loop=False))
+    assert reader.calls
+    assert llm.calls == []
+    assert "LLM loop disabled" in result["audit"][-1].output_summary
+
+
+def test_investigator_llm_loop_enabled_uses_model_after_code_fetching():
+    llm = FakeLLM({"investigate": [{"done": True}]})
+    reader = StubReadTools()
+    investigate(state(), services(llm, reader, investigation_llm_loop=True))
+    assert reader.calls
+    assert [call["task"] for call in llm.calls] == ["investigate"]
 
 
 def test_investigator_looks_up_missing_order_by_email():

@@ -135,6 +135,10 @@ def _investigate_sync(state: AgentState, services: NodeServices) -> dict:
         if calls < max_calls:
             call("search_policy", name=name)
 
+    if not services.investigation_llm_loop:
+        return audited(state, "investigate", {"evidence": evidence},
+                       f"collected {calls} read tool results and {len(evidence.policy_chunks)} policy chunks; LLM loop disabled")
+
     while True:
         if time.monotonic() - started >= services.investigation_timeout_seconds:
             raise TimeoutError("Investigation exceeded its hard time budget.")

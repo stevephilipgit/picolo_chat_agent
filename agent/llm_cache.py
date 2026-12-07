@@ -105,6 +105,13 @@ def get(task: str, messages: list[dict[str, Any]], schema: Any, default: Optiona
     return default
 
 
+def get_any(task: str, messages: list[dict[str, Any]], schema: Any) -> dict[str, Any] | None:
+    """Fetch a recorded response regardless of the active mode (for live fallback)."""
+    key = cache_key(task, messages, schema)
+    entry = _replay_cache.get(key)
+    return entry.get("response") if entry else None
+
+
 def get_token_usage(ticket_id: str) -> dict[str, int]:
     """Get token usage per node for a ticket."""
     return _token_usage_per_ticket.get(ticket_id, {"main": 0, "fast": 0, "replay": 0})
