@@ -78,6 +78,7 @@ class ActionResult(BaseModel):
 class ReplyState(BaseModel):
     draft: str | None = None
     linter_passed: bool | None = None
+    linter_issues: list[str] = Field(default_factory=list)
 
 
 class ApprovalState(BaseModel):

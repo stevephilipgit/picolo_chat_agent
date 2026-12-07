@@ -12,8 +12,9 @@ from agent.nodes.identity import identity_check
 from agent.nodes.ingest import ingest
 from agent.nodes.investigate import InvestigationLimitError, investigate
 from agent.nodes.policy import policy
+from agent.nodes.reply import SAFE_REPLY_TEMPLATE, reply
 from agent.nodes.services import NodeServices
-from agent.schemas import Customer, Fulfillment, Order, Ticket, TrackingInfo, Resolution
+from agent.schemas import Customer, Decision, Fulfillment, Order, Ticket, TrackingInfo, Resolution
 from agent.state import (
     AgentState, EvidenceBundle, EvidenceFact, IdentityEvidence, NormalizedTicket, PolicyResult,
     PolicyChunk, TicketState,
@@ -234,4 +235,35 @@ def test_reply_linter_blocks_internal_info():
     passed2, issues2, rule_ids2 = lint_reply_draft("We've processed your replacement request.")
     assert passed2 is True
     assert len(issues2) == 0
+
+
+def test_reply_linter_passes_first_draft():
+    llm = FakeLLM({"reply": ["Thanks for reaching out. We are checking your shipment and will update you shortly."]})
+    current = state().model_copy(update={"decision": Decision(resolution=Resolution.reply_only, confidence=0.9)})
+    result = reply(current, services(llm))
+    assert result["reply"].linter_passed is True
+    assert len(llm.calls) == 1
+
+
+def test_reply_regenerates_once_after_lint_failure():
+    llm = FakeLLM({"reply": [
+        "Internal note: refund under ESC-1.",
+        "Thanks for your patience. We are reviewing your request and will follow up soon.",
+    ]})
+    current = state().model_copy(update={"decision": Decision(resolution=Resolution.reply_only, confidence=0.9)})
+    result = reply(current, services(llm))
+    assert result["reply"].linter_passed is True
+    assert "reviewing" in result["reply"].draft
+    assert len(llm.calls) == 2
+    assert "lint_feedback" in llm.calls[1]["payload"]
+
+
+def test_reply_uses_safe_template_after_two_lint_failures():
+    llm = FakeLLM({"reply": ["Internal note ESC-2.", "Fraud review; REF-3."]})
+    current = state().model_copy(update={"decision": Decision(resolution=Resolution.reply_only, confidence=0.9)})
+    result = reply(current, services(llm))
+    assert result["reply"].draft == SAFE_REPLY_TEMPLATE
+    assert result["reply"].linter_passed is True
+    assert result["reply"].linter_issues == []
+    assert len(llm.calls) == 2
 
