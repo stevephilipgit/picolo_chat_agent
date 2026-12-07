@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Picolo Agent UI</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; background: #f5f5f5; }
+        .container { max-width: 1200px; margin: 0 auto; }
+        .header { background: white; padding: 20px; border-radius: 8; margin-bottom: 20px; }
+        .section { background: white; padding: 20px; border-radius: 8; margin-bottom: 20px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+        .h3 { margin-top: 0; }
+        .ticket-picker { margin: 10px 0; }
+        .ticket-picker select { padding: 8px; font-size: 14px; }
+        .button { padding: 8px 16px; font-size: 14px; cursor: pointer; background: #0066cc; color: white; border: none; border-radius: 4; margin-right: 8px; }
+        .button:hover { background: #0055aa; }
+        .button.secondary { background: #6c757d; margin-left: 8px; }
+        .steps { margin-top: 10px; overflow: hidden; }
+        .step { float: left; width: calc(100% / 11); padding: 5px 2px; margin: 2px 0; background: #e9ecef; border-radius: 4; font-size: 12px; text-align: center; }
+        .step.running { background: #fff3cd; color: #856404; }
+        .step.done { background: #d4edda; color: #155724; }
+        .step.pending { background: #f8f9fa; }
+        .audit-entry { margin: 5px 0; padding: 5px; background: #f8f9fa; border-radius: 4; font-size: 12px; overflow-x: auto; white-space: pre-wrap; }
+        .evidence { margin: 10px 0; }
+        .evidence .field { margin: 2px 0; white-space: pre-wrap; }
+        .guardrail { margin: 10px 0; padding: 10px; border-left: 4 solid #6c757d; background: #f8f9fa; }
+        .guardrail.passed { border-left-color: #28a745; background: #d4edda; }
+        .guardrail.failed { border-left-color: #dc3545; background: #f8d7da; }
+        .decision, .reply, .action { margin: 10px 0; padding: 10px; background: #f8f9fa; border-radius: 4; }
+        .scorecard { margin-top: 20px; padding: 20px; background: white; border-radius: 8; box-shadow: 0 2px 4px rgba(0,0,0,0.1); display: none; }
+        .score { font-size: 24px; font-weight: bold; color: #0066cc; }
+    </style>
+    <script src="app.js"></script>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>Picolo Agent UI</h1>
+        </div>
+
+        <div class="section">
+            <h3>Ticket Picker</h3>
+            <div class="ticket-picker">
+                <select id="ticketSelect">
+                </select>
+            </div>
+        </div>
+
+        <div class="section">
+            <h3>Run Ticket</h3>
+            <button class="button" id="runBtn">Run Analysis</button>
+            <button class="button secondary" id="resetBtn">Reset</button>
+        </div>
+
+        <div class="section">
+            <h3>Live Pipeline Steps</h3>
+            <div class="steps" id="steps">
+                <div class="step pending">ingest</div>
+                <div class="step pending">classify</div>
+                <div class="step pending">identity_check_initial</div>
+                <div class="step pending">investigate</div>
+                <div class="step pending">identity_check</div>
+                <div class="step pending">policy</div>
+                <div class="step pending">decide</div>
+                <div class="step pending">guardrail</div>
+                <div class="step pending">act</div>
+                <div class="step pending">reply</div>
+                <div class="step pending">audit</div>
+            </div>
+        </div>
+
+        <div class="section">
+            <h3>Evidence</h3>
+            <div class="evidence" id="evidence">
+                <div class="field">Select a ticket to view evidence</div>
+            </div>
+        </div>
+
+        <div class="section">
+            <h3>Rule Hit</h3>
+            <div id="ruleHit">--</div>
+        </div>
+
+        <div class="section">
+            <h3>Decision</h3>
+            <div id="decision" class="decision">--</div>
+        </div>
+
+        <div class="section">
+            <h3>Reply (Linter)</h3>
+            <div id="reply" class="reply">--</div>
+        </div>
+
+        <div class="section">
+            <h3>Approvals Queue</h3>
+            <div id="approvals">--</div>
+        </div>
+
+        <div class="scorecard" id="scorecard" style="display:none;">
+            <h3>Scorecard</h3>
+            <div class="score" id="totalScore">0</div>
+            <div>of <span id="totalMax">0</span> possible</div>
+        </div>
+    </body>
+</html>
