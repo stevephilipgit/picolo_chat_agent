@@ -10,7 +10,7 @@ import uvicorn
 
 from agent.api import create_app
 from agent.approvals import ApprovalStore
-from agent.graph import initial_state
+from agent.graph import GraphRuntime, initial_state
 from agent.llm import FakeLLM
 from agent.state import AuditEntry, Classification
 
@@ -95,6 +95,30 @@ def test_process_trace_and_concurrent_duplicate_is_idempotent(tmp_path, live_moc
     assert (node["model"], node["tokens"], node["latency_ms"], node["branch_taken"]) == ("fake", 3, 12, "classify")
     assert node["rule_fired"] == ["SHIP-2"]
     assert client.get("/tickets/9999/trace").status_code == 404
+
+
+def test_real_graph_concurrent_duplicate_has_one_mock_write(tmp_path, live_mock):
+    httpx.post(f"{live_mock}/_calls/reset").raise_for_status()
+    llm = FakeLLM({
+        "classify": [{"intents": ["cancel"], "order_id": 1005, "sentiment": "neutral", "urgency": "normal"}],
+        "decide": [{"resolution": "cancel", "confidence": 0.95, "evidence_refs": [],
+                    "rules_cited": [], "rationale": "Scripted cancellation request."}],
+        "reply": ["The order has shipped, so we will share return guidance instead."],
+    })
+    runtime = GraphRuntime(str(tmp_path / "real-graph.db"), llm=llm, api_base_url=live_mock)
+    app = create_app(runtime)
+    async def fetch_seeded(ticket_id):
+        async with httpx.AsyncClient() as client:
+            return await client.get(f"{live_mock}/gorgias/tickets/{ticket_id}")
+    app.state.fetch_ticket = fetch_seeded
+    client = TestClient(app)
+    with concurrent_requests(client, {"id": 5005}) as responses:
+        assert all(response.status_code == 200 for response in responses)
+    writes = httpx.get(f"{live_mock}/_calls").json()
+    assert len(writes) == 1
+    assert writes[0]["path"] == "/gorgias/tickets/5005/messages"
+    assert len(llm.calls) == 3
+    runtime.close()
 
 
 class concurrent_requests:
