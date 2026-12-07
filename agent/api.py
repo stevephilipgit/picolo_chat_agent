@@ -102,15 +102,13 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
         entries = await run_in_threadpool(app.state.runtime.trace, ticket_id)
         if not entries:
             raise HTTPException(404, "Ticket trace not found.")
-        state = app.state.completed.get(ticket_id, {})
-        rules = (state.get("policy_result") or {}).get("rule_ids", [])
-        decision = (state.get("decision") or {}).get("resolution")
         return {"ticket_id": ticket_id, "nodes": [
             {"node": entry.node, "input_summary": entry.input_summary,
-             "output_summary": entry.output_summary, "model": None, "tokens": 0,
-             "latency_ms": None, "branch_taken": decision if entry.node in {"guardrail", "act"} else None,
-             "rule_fired": rules or None,
-             "error": entry.output_summary if ":error" in entry.node else None}
+             "output_summary": entry.output_summary, "model": entry.model,
+             "tokens": entry.tokens, "latency_ms": entry.latency_ms,
+             "branch_taken": entry.branch_taken,
+             "rule_fired": entry.rule_fired,
+             "error": entry.error}
             for entry in entries
         ]}
 

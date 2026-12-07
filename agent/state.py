@@ -94,6 +94,12 @@ class AuditEntry(BaseModel):
     timestamp: datetime
     input_summary: str
     output_summary: str
+    model: str | None = None
+    tokens: int = 0
+    latency_ms: int | None = None
+    branch_taken: str | None = None
+    rule_fired: list[str] = Field(default_factory=list)
+    error: str | None = None
 
 
 class AgentState(BaseModel):

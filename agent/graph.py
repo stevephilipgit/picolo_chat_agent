@@ -2,6 +2,7 @@
 
 import os
 import sqlite3
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -139,12 +140,39 @@ def build_graph(services: NodeServices, checkpointer: SqliteSaver,
     builder = StateGraph(AgentState)
 
     def safe(name: str, function: Callable[[], dict]) -> dict:
+        started = time.perf_counter()
+        usage = getattr(services.llm, "usage", [])
+        usage_start = len(usage)
         try:
-            return function()
+            update = function()
         except GraphBubbleUp:
             raise
         except Exception as error:
-            return _escalation_update(name, error)
+            update = _escalation_update(name, error)
+        entries = update.get("audit", [])
+        if entries:
+            entry = entries[-1]
+            new_usage = usage[usage_start:]
+            models = list(dict.fromkeys(item.model for item in new_usage))
+            rules = list((update.get("policy_result") or {}).rule_ids) if update.get("policy_result") else []
+            branch = None
+            if name == "guardrail":
+                guard = update.get("guardrail")
+                branch = "failure" if update.get("errors") else ("approval" if guard and guard.approval_required else "act")
+            elif name == "decide":
+                decision = update.get("decision")
+                branch = decision.resolution.value if decision else None
+            elif name in {"act", "reply"}:
+                branch = "reply" if name == "act" else "audit"
+            entries[-1] = entry.model_copy(update={
+                "model": ",".join(models) or None,
+                "tokens": sum(item.input_tokens + item.output_tokens for item in new_usage),
+                "latency_ms": round((time.perf_counter() - started) * 1000),
+                "branch_taken": branch,
+                "rule_fired": rules,
+                "error": update.get("errors", [None])[0] if update.get("errors") else None,
+            })
+        return update
 
     builder.add_node("ingest", lambda state: safe("ingest", lambda: ingest_node.ingest(state)))
     builder.add_node("classify", lambda state: safe("classify", lambda: classify_node.classify(state, services)))

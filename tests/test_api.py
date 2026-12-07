@@ -23,7 +23,8 @@ class RuntimeStub:
         time.sleep(0.03)
         state = initial_state(ticket)
         self.trace_entries = [AuditEntry(node="ingest", timestamp=__import__("datetime").datetime.now(
-            __import__("datetime").timezone.utc), input_summary="ticket", output_summary="ingested")]
+            __import__("datetime").timezone.utc), input_summary="ticket", output_summary="ingested",
+            model="fake", tokens=3, latency_ms=12, branch_taken="classify", rule_fired=["SHIP-2"])]
         return state
 
     def trace(self, ticket_id):
@@ -49,7 +50,10 @@ def test_process_trace_and_concurrent_duplicate_is_idempotent(tmp_path):
     with concurrent_requests(client, payload) as responses:
         assert all(response.status_code == 200 for response in responses)
     assert runtime.calls == 1
-    assert client.get("/tickets/5001/trace").json()["nodes"][0]["node"] == "ingest"
+    node = client.get("/tickets/5001/trace").json()["nodes"][0]
+    assert node["node"] == "ingest"
+    assert (node["model"], node["tokens"], node["latency_ms"], node["branch_taken"]) == ("fake", 3, 12, "classify")
+    assert node["rule_fired"] == ["SHIP-2"]
     assert client.get("/tickets/9999/trace").status_code == 404
 
 
