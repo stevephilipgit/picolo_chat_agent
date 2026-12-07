@@ -5,6 +5,9 @@ import sqlite3
 import tempfile
 from pathlib import Path
 
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT))
+
 try:
     import yaml
 except ImportError:
@@ -19,7 +22,6 @@ from evals.fake_scripts import scripts_for
 import argparse
 
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
 MOCK_DB_PATH = os.getenv("DATABASE_PATH", str(REPO_ROOT / "data" / "picolo.db"))
 AGENT_DB_PATH = os.getenv("AGENT_DATABASE_PATH", str(REPO_ROOT / "agent_data" / "agent.db"))
 API_BASE_URL = os.getenv("MOCK_API_BASE_URL", "http://localhost:8000")
