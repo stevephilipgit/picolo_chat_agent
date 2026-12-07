@@ -6,4 +6,5 @@ __pycache__/
 data/
 agent_data/
 qa_artifacts/
+evals/recordings/
 *.py[cod]

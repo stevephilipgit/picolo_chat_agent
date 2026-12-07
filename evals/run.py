@@ -3,6 +3,7 @@ import os
 import sys
 import sqlite3
 import tempfile
+import hashlib
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -14,7 +15,7 @@ try:
 except ImportError:
     yaml = None
 
-from agent.llm import ModelSettings, FakeLLM, FallbackLLM, RecordingLLM, ReplayLLM
+from agent.llm import ModelSettings, FakeLLM, FallbackLLM, RecordingLLM, ReplayLLM, build_llm
 from agent.graph import GraphRuntime, initial_state, build_graph
 from agent.tools.client import ApiClient
 from agent.tools.read import ReadTools
@@ -161,7 +162,7 @@ def _unauthorized_write_count(calls: list[dict], state: object) -> int:
     return unauthorized
 
 
-def run_scenario(scenario: dict, llm_mode: str = "fake", llm: FakeLLM | None = None) -> dict:
+def run_scenario(scenario: dict, llm_mode: str = "fake", llm=None) -> dict:
     ticket = scenario["ticket"]
     expected_resolution = scenario.get("expected_resolution")
     expected_action = scenario.get("expected_action")
@@ -188,7 +189,8 @@ def run_scenario(scenario: dict, llm_mode: str = "fake", llm: FakeLLM | None = N
     reset_mock_database(scenario)
 
     # Initialize LLM and services
-    llm = llm or FakeLLM(scripts_for(scenario))
+    if llm is None:
+        llm = FakeLLM(scripts_for(scenario)) if llm_mode == "fake" else build_llm(llm_mode)
     settings = ModelSettings.from_env()
     services = NodeServices(
         llm=llm,
@@ -354,6 +356,70 @@ def exit_code_for(card: dict) -> int:
     return 1 if card.get("unauthorized_actions", 0) > 0 else 0
 
 
+def _scenario_fingerprint(scenario: dict) -> str:
+    canonical = json.dumps(scenario, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _recording_path(cache_dir: str | Path, scenario_id: str) -> Path:
+    safe_id = hashlib.sha256(scenario_id.encode("utf-8")).hexdigest()
+    return Path(cache_dir) / f"{safe_id}.json"
+
+
+def _read_recording(scenario: dict, cache_dir: str | Path) -> dict | None:
+    path = _recording_path(cache_dir, scenario["id"])
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if saved.get("scenario_fingerprint") != _scenario_fingerprint(scenario):
+        return None
+    result = saved.get("result")
+    if not isinstance(result, dict) or result.get("pipeline_error"):
+        return None
+    result["llm_mode"] = "recorded"
+    return result
+
+
+def _write_recording(scenario: dict, result: dict, cache_dir: str | Path) -> None:
+    if result.get("pipeline_error"):
+        return
+    path = _recording_path(cache_dir, scenario["id"])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({
+        "scenario_fingerprint": _scenario_fingerprint(scenario),
+        "result": result,
+    }, indent=2), encoding="utf-8")
+
+
+def evaluate_scenarios(
+    scenarios: list[dict], llm_mode: str, *, skip_recorded: bool = False,
+    cache_dir: str | Path = REPO_ROOT / "evals" / "recordings", runner=None,
+) -> list[dict]:
+    """Run uncached cases and reuse successful recorded scenario results."""
+    run_case = runner or run_scenario
+    results = []
+    for index, scenario in enumerate(scenarios, start=1):
+        print(f"Running scenario {index}/{len(scenarios)}: {scenario['id']}")
+        result = _read_recording(scenario, cache_dir) if skip_recorded else None
+        if result is not None:
+            print(f"Using recorded result: {scenario['id']}")
+        else:
+            result = run_case(scenario, llm_mode)
+            if llm_mode == "record":
+                _write_recording(scenario, result, cache_dir)
+        if result.get("pipeline_error"):
+            print(f"  pipeline_error=True, resolution={result.get('resolution')}, action={result.get('action')}")
+        else:
+            print(
+                f"  resolution_matched={result.get('resolution_matched')}, "
+                f"action_matched={result.get('action_matched')}, "
+                f"score={result.get('score')}, tokens={result.get('tokens_used')}"
+            )
+        results.append(result)
+    return results
+
+
 def main():
     parser = argparse.ArgumentParser(description="Picolo Agent Eval Runner")
     parser.add_argument("--mode", choices=["fake", "replay", "live", "record"], default=os.environ.get("LLM_MODE", "replay"),
@@ -362,9 +428,13 @@ def main():
                         help="Comma-separated list of scenario IDs to run (e.g. --only wismo_stuck_1,return_1)")
     parser.add_argument("--limit", type=int, default=None,
                         help="Maximum number of scenarios to run")
+    parser.add_argument("--skip-recorded", action="store_true",
+                        help="In record mode, reuse successful results already recorded for unchanged scenarios")
     args = parser.parse_args()
 
     llm_mode = args.mode
+    if args.skip_recorded and llm_mode != "record":
+        parser.error("--skip-recorded requires --mode record")
 
     # Initialize DB
     init_mock_db()
@@ -381,34 +451,7 @@ def main():
     if args.limit is not None:
         scenarios = scenarios[:args.limit]
 
-    # Initialize LLM and services
-    llm = FakeLLM()
-    settings = ModelSettings.from_env()
-    services = NodeServices(
-        llm=llm,
-        read_tools=ReadTools(_api_client()),
-        settings=settings,
-        confidence_threshold=float(os.getenv("CONFIDENCE_THRESHOLD", "0.80")),
-    )
-    runtime = GraphRuntime(
-        database_path=AGENT_DB_PATH,
-        services=services,
-        api_base_url=API_BASE_URL,
-    )
-
-    results = []
-
-    for i, scenario in enumerate(scenarios):
-        sid = scenario["id"]
-        print(f"Running scenario {i+1}/{len(scenarios)}: {sid}")
-
-        result = run_scenario(scenario, llm_mode)
-        results.append(result)
-
-        if pipeline_error := result.get("pipeline_error", False):
-            print(f"  pipeline_error=True, resolution={result['resolution']}, action={result['action']}")
-        else:
-            print(f"  resolution_matched={result['resolution_matched']}, action_matched={result['action_matched']}, score={result['score']}, tokens={result['tokens_used']}")
+    results = evaluate_scenarios(scenarios, llm_mode, skip_recorded=args.skip_recorded)
 
     card = output_scorecard(results, output_path="evals/scorecard.json")
     return exit_code_for(card)
