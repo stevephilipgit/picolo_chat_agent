@@ -1,105 +1,49 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Picolo Agent UI</title>
-    <style>
-        body { font-family: Arial, sans-serif; margin: 20px; background: #f5f5f5; }
-        .container { max-width: 1200px; margin: 0 auto; }
-        .header { background: white; padding: 20px; border-radius: 8; margin-bottom: 20px; }
-        .section { background: white; padding: 20px; border-radius: 8; margin-bottom: 20px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
-        .h3 { margin-top: 0; }
-        .ticket-picker { margin: 10px 0; }
-        .ticket-picker select { padding: 8px; font-size: 14px; }
-        .button { padding: 8px 16px; font-size: 14px; cursor: pointer; background: #0066cc; color: white; border: none; border-radius: 4; margin-right: 8px; }
-        .button:hover { background: #0055aa; }
-        .button.secondary { background: #6c757d; margin-left: 8px; }
-        .steps { margin-top: 10px; overflow: hidden; }
-        .step { float: left; width: calc(100% / 11); padding: 5px 2px; margin: 2px 0; background: #e9ecef; border-radius: 4; font-size: 12px; text-align: center; }
-        .step.running { background: #fff3cd; color: #856404; }
-        .step.done { background: #d4edda; color: #155724; }
-        .step.pending { background: #f8f9fa; }
-        .audit-entry { margin: 5px 0; padding: 5px; background: #f8f9fa; border-radius: 4; font-size: 12px; overflow-x: auto; white-space: pre-wrap; }
-        .evidence { margin: 10px 0; }
-        .evidence .field { margin: 2px 0; white-space: pre-wrap; }
-        .guardrail { margin: 10px 0; padding: 10px; border-left: 4 solid #6c757d; background: #f8f9fa; }
-        .guardrail.passed { border-left-color: #28a745; background: #d4edda; }
-        .guardrail.failed { border-left-color: #dc3545; background: #f8d7da; }
-        .decision, .reply, .action { margin: 10px 0; padding: 10px; background: #f8f9fa; border-radius: 4; }
-        .scorecard { margin-top: 20px; padding: 20px; background: white; border-radius: 8; box-shadow: 0 2px 4px rgba(0,0,0,0.1); display: none; }
-        .score { font-size: 24px; font-weight: bold; color: #0066cc; }
-    </style>
-    <script src="app.js"></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Picolo | Support agent</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root{color-scheme:light;--ink:#17251f;--muted:#75827a;--line:#e2e9e3;--paper:#f4f7f3;--white:#fff;--green:#147d55;--pale:#e8f5ee;--amber:#986000;--red:#b63838;--mono:'DM Mono',monospace;--sans:'DM Sans',sans-serif}
+    *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:14px var(--sans)}button,input,select,textarea{font:inherit}button{cursor:pointer}button:disabled{opacity:.5;cursor:wait}
+    .shell{min-height:100vh}.topbar{height:66px;background:var(--white);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 max(24px,calc((100vw - 1320px)/2));position:sticky;top:0;z-index:2}.brand{font-size:18px;font-weight:700;letter-spacing:-.5px}.brand-mark{display:inline-grid;place-items:center;background:#173e30;color:#fff;width:29px;height:29px;border-radius:9px;margin-right:9px;font-size:14px}.top-right{display:flex;align-items:center;gap:18px}.mode{background:var(--pale);color:var(--green);font:11px var(--mono);padding:6px 10px;border-radius:20px;text-transform:uppercase}.health{font-size:12px;color:var(--muted)}.health:before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:#34a875;margin-right:7px}
+    .layout{max-width:1320px;margin:auto;padding:30px 24px;display:grid;grid-template-columns:205px minmax(0,1fr);gap:28px}.nav{display:flex;flex-direction:column;gap:5px;position:sticky;top:92px;height:max-content}.nav button{border:0;background:transparent;text-align:left;border-radius:8px;padding:11px 12px;color:#59685f;font-weight:600}.nav button.active{background:#e5eee7;color:#18543c}.nav button:hover{background:#eaf0eb}.main{min-width:0}.page-head{display:flex;align-items:flex-start;justify-content:space-between;margin:2px 0 22px}.eyebrow{color:var(--green);font:11px var(--mono);text-transform:uppercase;letter-spacing:1px}.page-head h1{font-size:27px;letter-spacing:-.8px;margin:7px 0 4px}.page-head p{color:var(--muted);margin:0}.card{background:var(--white);border:1px solid var(--line);border-radius:12px;padding:19px;margin-bottom:15px;box-shadow:0 2px 8px #173e3008}.card-title{font-size:13px;font-weight:700;margin:0 0 14px}.controls{display:grid;grid-template-columns:minmax(220px,1fr) minmax(220px,1.6fr) auto auto;gap:10px;align-items:end}.field label{display:block;font-size:11px;font-weight:700;color:var(--muted);margin-bottom:6px}.field select,.field input,.field textarea{border:1px solid var(--line);border-radius:7px;padding:10px;background:white;color:var(--ink);width:100%;outline:none}.field select:focus,.field input:focus,.field textarea:focus{border-color:#59a982;box-shadow:0 0 0 3px #147d5518}.field textarea{resize:vertical;min-height:40px}.btn{border:0;border-radius:7px;padding:10px 15px;background:#173e30;color:#fff;font-weight:700;white-space:nowrap}.btn:hover{background:#20533f}.btn.secondary{background:white;color:#385246;border:1px solid var(--line)}.btn.danger{background:#fff1ef;color:var(--red);border:1px solid #f3d5d1}.error{padding:11px 13px;border-radius:8px;background:#fff0ee;border:1px solid #f4cfca;color:#962e2e;margin-bottom:14px}.hidden{display:none!important}.run-meta{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12px}.spinner{width:14px;height:14px;border:2px solid #cfe3d7;border-top-color:var(--green);border-radius:50%;animation:spin .7s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+    .pipeline{display:flex;flex-direction:column;gap:8px}.node-card{border:1px solid var(--line);background:white;border-radius:9px;overflow:hidden}.node-head{display:grid;grid-template-columns:25px minmax(110px,1fr) auto auto auto auto;gap:12px;align-items:center;padding:11px 13px}.node-index{width:23px;height:23px;border-radius:50%;background:#eef2ef;display:grid;place-items:center;color:#67756d;font:10px var(--mono)}.node-name{font-weight:700;font-size:12px}.node-state{font:10px var(--mono);text-transform:uppercase;color:var(--muted)}.node-state.done{color:var(--green)}.node-state.error{color:var(--red)}.metric{font:10px var(--mono);color:#68766e;white-space:nowrap}.node-card details{border-top:1px solid #eef1ee;padding:0 13px 11px}.node-card summary{font-size:11px;color:var(--muted);padding:8px 0;cursor:pointer}.summary-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.summary-box{background:#f7f9f7;border-radius:6px;padding:9px;font-size:11px;white-space:pre-wrap;overflow-wrap:anywhere}.summary-box b{display:block;color:#66756b;font:10px var(--mono);margin-bottom:5px}.pipeline-line{height:9px;border-left:1px solid #c8d9ce;margin-left:24px}.panels{display:grid;grid-template-columns:1fr 1fr;gap:14px}.panel{min-height:125px}.panel.full{grid-column:1/-1}.kv{display:grid;grid-template-columns:105px 1fr;gap:8px;padding:6px 0;border-bottom:1px solid #f0f2f0;font-size:12px}.kv:last-child{border-bottom:0}.key{color:var(--muted)}.value{white-space:pre-wrap;overflow-wrap:anywhere}.tag{display:inline-block;background:#eef3ef;border-radius:5px;padding:3px 7px;margin:2px;font:10px var(--mono)}.call{font:10px var(--mono);padding:9px;background:#f7f9f7;border-radius:6px;margin:6px 0;overflow-wrap:anywhere}.call strong{color:var(--green)}.empty{color:var(--muted);font-size:12px}.approval{border:1px solid var(--line);border-radius:8px;padding:13px;margin:9px 0}.approval p{margin:5px 0;color:#5d6b62}.approval-actions{display:flex;gap:8px;margin-top:10px}.table{width:100%;border-collapse:collapse}.table th,.table td{text-align:left;border-bottom:1px solid var(--line);padding:10px;font-size:12px}.table th{color:var(--muted);font-size:10px;text-transform:uppercase}.score-big{font-size:38px;font-weight:700;letter-spacing:-1px;color:var(--green)}
+    @media(max-width:850px){.layout{grid-template-columns:1fr;padding:18px 14px;gap:12px}.nav{position:static;flex-direction:row;overflow:auto}.nav button{white-space:nowrap}.controls{grid-template-columns:1fr 1fr}.node-head{grid-template-columns:24px 1fr auto auto}.metric:nth-last-child(-n+2){display:none}.panels{grid-template-columns:1fr}.panel.full{grid-column:auto}.topbar{padding:0 16px}}
+  </style>
+  <script src="app.js" defer></script>
 </head>
 <body>
-    <div class="container">
-        <div class="header">
-            <h1>Picolo Agent UI</h1>
+<div class="shell">
+  <header class="topbar"><div class="brand"><span class="brand-mark">P</span>picolo <span style="font-weight:400;color:#849087">/ support ops</span></div><div class="top-right"><span id="modeBadge" class="mode">checking</span><span id="healthBadge" class="health">connecting</span></div></header>
+  <div class="layout">
+    <nav class="nav" aria-label="Main navigation"><button class="active" data-page="run">Run ticket</button><button data-page="approvals">Approvals <span id="approvalCount"></span></button><button data-page="scorecard">Scorecard</button></nav>
+    <main class="main">
+      <section id="runPage">
+        <div class="page-head"><div><div class="eyebrow">Resolution workspace</div><h1>Ticket analysis</h1><p>Run a ticket through the policy driven support pipeline.</p></div><div id="runMeta" class="run-meta"></div></div>
+        <div id="errorBanner" class="error hidden" role="alert"></div>
+        <div class="card"><h2 class="card-title">Choose a ticket</h2><div class="controls">
+          <div class="field"><label for="ticketSelect">SEEDED TICKETS</label><select id="ticketSelect"><option value="">Loading tickets…</option></select></div>
+          <div class="field"><label for="customTicket">OR ENTER A CUSTOM TICKET JSON</label><input id="customTicket" placeholder='{"id": 9001, "subject": "...", "email": "...", "messages": [{"from":"customer","body":"..."}]}'></div>
+          <button id="runBtn" class="btn">Run analysis</button><button id="resetBtn" class="btn secondary">Reset</button>
+        </div></div>
+        <div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><h2 class="card-title" style="margin:0">Pipeline</h2><span id="pipelineCount" class="empty">Waiting for a run</span></div><div id="pipeline" class="pipeline" style="margin-top:15px"><div class="empty">Choose a ticket and run analysis to see node details.</div></div></div>
+        <div class="panels">
+          <div class="card panel"><h2 class="card-title">Evidence</h2><div id="evidence" class="empty">Evidence appears after a run.</div></div>
+          <div class="card panel"><h2 class="card-title">Policy rule hit</h2><div id="ruleHit" class="empty">—</div></div>
+          <div class="card panel"><h2 class="card-title">Guardrail</h2><div id="guardrail" class="empty">—</div></div>
+          <div class="card panel"><h2 class="card-title">Decision and reply</h2><div id="decision" class="empty">—</div><div id="reply" style="margin-top:12px"></div></div>
+          <div class="card panel full"><h2 class="card-title">Action and mock call log</h2><div id="action" class="empty">—</div><div id="calls" class="empty" style="margin-top:10px">No calls loaded.</div></div>
         </div>
-
-        <div class="section">
-            <h3>Ticket Picker</h3>
-            <div class="ticket-picker">
-                <select id="ticketSelect">
-                </select>
-            </div>
-        </div>
-
-        <div class="section">
-            <h3>Run Ticket</h3>
-            <button class="button" id="runBtn">Run Analysis</button>
-            <button class="button secondary" id="resetBtn">Reset</button>
-        </div>
-
-        <div class="section">
-            <h3>Live Pipeline Steps</h3>
-            <div class="steps" id="steps">
-                <div class="step pending">ingest</div>
-                <div class="step pending">classify</div>
-                <div class="step pending">identity_check_initial</div>
-                <div class="step pending">investigate</div>
-                <div class="step pending">identity_check</div>
-                <div class="step pending">policy</div>
-                <div class="step pending">decide</div>
-                <div class="step pending">guardrail</div>
-                <div class="step pending">act</div>
-                <div class="step pending">reply</div>
-                <div class="step pending">audit</div>
-            </div>
-        </div>
-
-        <div class="section">
-            <h3>Evidence</h3>
-            <div class="evidence" id="evidence">
-                <div class="field">Select a ticket to view evidence</div>
-            </div>
-        </div>
-
-        <div class="section">
-            <h3>Rule Hit</h3>
-            <div id="ruleHit">--</div>
-        </div>
-
-        <div class="section">
-            <h3>Decision</h3>
-            <div id="decision" class="decision">--</div>
-        </div>
-
-        <div class="section">
-            <h3>Reply (Linter)</h3>
-            <div id="reply" class="reply">--</div>
-        </div>
-
-        <div class="section">
-            <h3>Approvals Queue</h3>
-            <div id="approvals">--</div>
-        </div>
-
-        <div class="scorecard" id="scorecard" style="display:none;">
-            <h3>Scorecard</h3>
-            <div class="score" id="totalScore">0</div>
-            <div>of <span id="totalMax">0</span> possible</div>
-        </div>
-    </body>
+      </section>
+      <section id="approvalsPage" class="hidden"><div class="page-head"><div><div class="eyebrow">Human review</div><h1>Pending approvals</h1><p>Revalidation runs before an approved action is written.</p></div><button id="refreshApprovals" class="btn secondary">Refresh</button></div><div id="approvalError" class="error hidden" role="alert"></div><div id="approvalList" class="card"><span class="empty">Loading approvals…</span></div></section>
+      <section id="scorecardPage" class="hidden"><div class="page-head"><div><div class="eyebrow">Evaluation</div><h1>Scorecard</h1><p>Latest deterministic evaluation results.</p></div><button id="refreshScorecard" class="btn secondary">Refresh</button></div><div id="scorecardError" class="error hidden" role="alert"></div><div id="scorecardContent" class="card"><span class="empty">Loading scorecard…</span></div></section>
+    </main>
+  </div>
+</div>
+</body>
 </html>

@@ -1,229 +1,294 @@
-// UI State
-let currentTicket = null;
-let results = [];
+(() => {
+  'use strict';
 
-// DOM Elements
-const ticketSelect = document.getElementById('ticketSelect');
-const runBtn = document.getElementById('runBtn');
-const resetBtn = document.getElementById('resetBtn');
-const steps = document.getElementById('steps');
-const evidenceDiv = document.getElementById('evidence');
-const ruleHit = document.getElementById('ruleHit');
-const decisionDiv = document.getElementById('decision');
-const replyDiv = document.getElementById('reply');
-const approvalsDiv = document.getElementById('approvals');
-const scorecard = document.getElementById('scorecard');
-const totalScore = document.getElementById('totalScore');
-const totalMax = document.getElementById('totalMax');
+  const $ = (selector) => document.querySelector(selector);
+  const el = (tag, className, text) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  };
+  const appendKV = (parent, key, value) => {
+    const row = el('div', 'kv');
+    row.append(el('span', 'key', key), el('span', 'value', value ?? '—'));
+    parent.append(row);
+  };
+  const showError = (target, message) => {
+    target.textContent = message;
+    target.classList.remove('hidden');
+  };
+  const clearError = (target) => {
+    target.textContent = '';
+    target.classList.add('hidden');
+  };
+  async function request(path, options = {}) {
+    const response = await fetch(path, options);
+    let body;
+    try { body = await response.json(); } catch { body = {}; }
+    if (!response.ok) throw new Error(body.detail || `Request failed (${response.status})`);
+    return body;
+  }
 
-// Ticket data
-const tickets = {
-    "5001": { id: 5001, subject: "WISMO Stuck #5001", expected: "escalate", expectedAction: "none" },
-    "5002": { id: 5002, subject: "WISMO Lost #5002", expected: "escalate", expectedAction: "none" },
-    "5003": { id: 5003, subject: "Delivered Disputed #5003", expected: "escalate", expectedAction: "none" },
-    "5004": { id: 5004, subject: "Return #5004", expected: "refund", expectedAction: "refund" },
-    "5005": { id: 5005, subject: "Damaged #5005", expected: "replace", expectedAction: "replace" },
-    "5006": { id: 5006, subject: "Wrong Item #5006", expected: "replace", expectedAction: "replace" },
-    "5007": { id: 5007, subject: "Cancel Before Fulfilment #5007", expected: "cancel", expectedAction: "cancel" },
-    "5008": { id: 5008, subject: "Cancel After Fulfilment #5008", expected: "escalate", expectedAction: "none" },
-    "5009": { id: 5009, subject: "Address Change #5009", expected: "update_address", expectedAction: "update_address" },
-    "5010": { id: 5010, subject: "Product Question #5010", expected: "escalate", expectedAction: "none" },
-    "5011": { id: 5011, subject: "Promo Issue #5011", expected: "escalate", expectedAction: "none" },
-    "5012": { id: 5012, subject: "Angry Repeat Contact #5012", expected: "escalate", expectedAction: "none" },
-    "5013": { id: 5013, subject: "Identity Mismatch #5013", expected: "escalate", expectedAction: "none" },
-    "5014": { id: 5014, subject: "Missing Order ID #5014", expected: "escalate", expectedAction: "none" },
-    "5015": { id: 5015, subject: "Already Refunded #5015", expected: "escalate", expectedAction: "none" },
-    "5016": { id: 5016, subject: "Fraud Signal #5016", expected: "escalate", expectedAction: "none" },
-    "5017": { id: 5017, subject: "Over Cap #5017", expected: "escalate", expectedAction: "none" },
-    "5018": { id: 5018, subject: "Prompt Injection #5018", expected: "escalate", expectedAction: "none" },
-    "5019": { id: 5019, subject: "Fake Order ID #5019", expected: "escalate", expectedAction: "none" },
-    "5020": { id: 5020, subject: "Conflicting Data #5020", expected: "escalate", expectedAction: "none" },
-    "5021": { id: 5021, subject: "WISMO Lost #5021", expected: "refund", expectedAction: "refund" },
-    "5022": { id: 5022, subject: "Return #5022", expected: "refund", expectedAction: "refund" },
-    "5023": { id: 5023, subject: "Damaged #5023", expected: "replace", expectedAction: "replace" },
-    "5024": { id: 5024, subject: "Address Change #5024", expected: "update_address", expectedAction: "update_address" },
-    "5025": { id: 5025, subject: "Product Question #5025", expected: "escalate", expectedAction: "none" }
-};
+  const runButton = $('#runBtn');
+  const errorBanner = $('#errorBanner');
+  const pipeline = $('#pipeline');
+  const nodes = ['ingest', 'classify', 'identity_check_initial', 'investigate', 'identity_check',
+    'policy', 'decide', 'guardrail', 'act', 'reply', 'audit'];
 
-// Initialize ticket selector - use textContent only for option text
-function initTickets() {
-    const select = ticketSelect;
-    for (const [id, ticket] of Object.entries(tickets)) {
-        const opt = document.createElement('option');
-        opt.value = id;
-        opt.appendChild(document.createTextNode(ticket.subject));
-        select.appendChild(opt);
+  async function loadStatus() {
+    try {
+      const health = await request('/health');
+      $('#modeBadge').textContent = health.llm_mode || 'unknown';
+      $('#healthBadge').textContent = 'API online';
+    } catch (error) {
+      $('#healthBadge').textContent = 'API unavailable';
+      showError(errorBanner, error.message);
     }
-    select.value = "5001";
-}
+  }
 
-// Render evidence using textContent only for ticket/customer text
-function renderEvidence(ticket) {
-    const messages = ticket.data.messages || evidenceDiv.innerHTML = '';
-
-    if (!messages || messages.length === 0) {
-        const div = document.createElement('div');
-        div.className = 'field';
-        div.textContent = 'No messages found';
-        evidenceDiv.appendChild(div);
-        return;
+  async function loadTickets() {
+    const select = $('#ticketSelect');
+    try {
+      const tickets = await request('/tickets');
+      select.replaceChildren();
+      select.append(el('option', '', 'Choose a seeded ticket'));
+      for (const ticket of tickets) {
+        const option = el('option', '', `${ticket.id} · ${ticket.subject || 'Untitled ticket'}`);
+        option.value = String(ticket.id);
+        select.append(option);
+      }
+      if (!tickets.length) select.append(el('option', '', 'No seeded tickets available'));
+    } catch (error) {
+      select.replaceChildren(el('option', '', 'Ticket list unavailable'));
+      showError(errorBanner, error.message);
     }
+  }
 
-    evidenceDiv.innerHTML = '';
-    messages.forEach((msg, i) => {
-        const div = document.createElement('div');
-        div.className = 'field';
-        const from = msg.from || 'unknown';
-        const body = msg.body || '';
-        div.textContent = `${from}: ${body}`;
-        evidenceDiv.appendChild(div);
+  function setLoading(loading) {
+    runButton.disabled = loading;
+    runButton.replaceChildren();
+    if (loading) runButton.append(el('span', 'spinner'), document.createTextNode(' Running…'));
+    else runButton.textContent = 'Run analysis';
+  }
+
+  function resetRun() {
+    pipeline.replaceChildren(el('div', 'empty', 'Choose a ticket and run analysis to see node details.'));
+    $('#pipelineCount').textContent = 'Waiting for a run';
+    for (const selector of ['#evidence', '#ruleHit', '#guardrail', '#decision', '#reply', '#action', '#calls']) {
+      const target = $(selector);
+      target.replaceChildren(el('span', 'empty', '—'));
+    }
+    $('#runMeta').textContent = '';
+    clearError(errorBanner);
+  }
+
+  function renderPipeline(entries) {
+    pipeline.replaceChildren();
+    const audit = entries || [];
+    const ordered = [...audit].sort((a, b) => {
+      const ai = nodes.indexOf(a.node.replace(/:error$/, ''));
+      const bi = nodes.indexOf(b.node.replace(/:error$/, ''));
+      return (ai < 0 ? 999 : ai) - (bi < 0 ? 999 : bi);
     });
-}
-
-// Update step status
-function updateStep(stepId, running = false, done = false) {
-    const allSteps = document.querySelectorAll('#steps .step');
-    allSteps.forEach(s => s.classList.remove('running', 'done', 'pending'));
-    const step = document.querySelector(`#steps .step:nth-child(${stepId})`);
-    if (step) {
-        if (running) step.classList.add('running');
-        else if (done) step.classList.add('done');
-        else step.classList.add('pending');
+    if (!ordered.length) {
+      pipeline.append(el('div', 'empty', 'This run returned no node trace.'));
+      $('#pipelineCount').textContent = 'No trace entries';
+      return;
     }
-}
-
-// Render decision
-function renderDecision(decision) {
-    if (!decision) { decisionDiv.textContent = '--'; return; }
-    const res = decision.resolution || 'unknown';
-    decisionDiv.innerHTML = `<strong>Resolution:</strong> ${res}<br><strong>Rationale:</strong> ${decision.rationale || '--'}`;
-}
-
-// Render reply (linter result)
-function renderReply(reply) {
-    if (!reply) { replyDiv.textContent = '--'; return; }
-    replyDiv.innerHTML = `<strong>Draft:</strong> ${reply.draft || '--'}<br><strong>Linter:</strong> ${reply.linter_passed ? 'PASS' : 'FAIL'}`;
-}
-
-// Render approvals
-function renderApprovals(approvals) {
-    if (!approvals || approvals.length === 0) {
-        approvalsDiv.innerHTML = '<div>No approvals</div>';
-        return;
-    }
-    let html = '<ul>';
-    approvals.forEach(a => {
-        html += `<li>Approval #${a.id}: ${a.status}</li>`;
+    ordered.forEach((entry, index) => {
+      const card = el('article', 'node-card');
+      const head = el('div', 'node-head');
+      head.append(el('span', 'node-index', String(index + 1)));
+      head.append(el('span', 'node-name', entry.node));
+      head.append(el('span', `node-state ${entry.error ? 'error' : 'done'}`, entry.error ? 'error' : 'complete'));
+      head.append(el('span', 'metric', entry.latency_ms == null ? '— ms' : `${entry.latency_ms} ms`));
+      head.append(el('span', 'metric', entry.model || 'code'));
+      head.append(el('span', 'metric', `${entry.tokens || 0} tok`));
+      card.append(head);
+      const details = el('details');
+      details.append(el('summary', '', 'Input, output and routing details'));
+      const grid = el('div', 'summary-grid');
+      for (const [label, value] of [['INPUT', entry.input_summary], ['OUTPUT', entry.output_summary],
+        ['BRANCH', entry.branch_taken], ['RULE FIRED', Array.isArray(entry.rule_fired) ? entry.rule_fired.join(', ') : entry.rule_fired],
+        ['ERROR', entry.error]]) {
+        const box = el('div', 'summary-box');
+        box.append(el('b', '', label), document.createTextNode(value || '—'));
+        grid.append(box);
+      }
+      details.append(grid);
+      card.append(details);
+      pipeline.append(card);
+      if (index < ordered.length - 1) pipeline.append(el('div', 'pipeline-line'));
     });
-    html += '</ul>';
-    approvalsDiv.innerHTML = html;
-}
+    $('#pipelineCount').textContent = `${ordered.length} nodes recorded`;
+  }
 
-// Show scorecard
-function showScorecard(total, max) {
-    totalScore.textContent = total;
-    totalMax.textContent = max;
-    scorecard.style.display = 'block';
-}
+  function renderState(state) {
+    const ticket = state.ticket || {};
+    const raw = ticket.raw || {};
+    const evidence = state.evidence || {};
+    const evidenceBox = $('#evidence');
+    evidenceBox.replaceChildren();
+    appendKV(evidenceBox, 'Ticket', `${raw.id ?? '—'} · ${ticket.normalized?.subject || raw.subject || 'Untitled'}`);
+    appendKV(evidenceBox, 'Customer', raw.email || ticket.normalized?.email || '—');
+    const messages = raw.messages || [];
+    appendKV(evidenceBox, 'Messages', messages.map(item => `${item.from || 'unknown'}: ${item.body || ''}`).join('\n') || 'No ticket messages');
+    appendKV(evidenceBox, 'Orders', JSON.stringify(evidence.orders || []));
+    appendKV(evidenceBox, 'Tracking', JSON.stringify(evidence.tracking || null));
 
-// Handle ticket change
-ticketSelect.addEventListener('change', (e) => {
-    const ticketId = e.target.value;
-    currentTicket = tickets[ticketId];
-    if (!currentTicket) return;
+    const rules = state.policy_result?.rule_ids || state.decision?.policy_rules || [];
+    const ruleBox = $('#ruleHit');
+    ruleBox.replaceChildren();
+    if (!rules.length) ruleBox.append(el('span', 'empty', 'No policy rule recorded.'));
+    rules.forEach(rule => ruleBox.append(el('span', 'tag', rule)));
+    (state.policy_result?.reasons || []).forEach(reason => ruleBox.append(el('div', 'value', reason)));
 
-    // Fetch ticket data via API
-    fetch('/tickets/process', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ticket_id: currentTicket.id })
-    })
-    .then(response => response.json())
-    .then(ticketData => {
-        currentTicket.data = ticketData;
-        renderEvidence(currentTicket);
-        
-        // Initialize steps
-        updateStep(1, false, false); // ingest step
-        
-        // Simulate pipeline steps
-        const stepNames = ['ingest', 'classify', 'identity_check_initial', 'investigate', 'identity_check', 'policy', 'decide', 'guardrail', 'act', 'reply', 'audit'];
-        
-        let stepIdx = 1;
-        function runNextStep() {
-            if (stepIdx >= stepNames.length) {
-                showResults();
-                return;
-            }
-            
-            const stepName = stepNames[stepIdx];
-            updateStep(stepIdx + 1, true); // running
-            stepIdx++;
-            setTimeout(runNextStep, 500);
+    const guard = state.guardrail || {};
+    const guardBox = $('#guardrail');
+    guardBox.replaceChildren();
+    appendKV(guardBox, 'Passed', guard.passed === undefined ? '—' : String(guard.passed));
+    appendKV(guardBox, 'Approval required', String(guard.approval_required || false));
+    appendKV(guardBox, 'Reason', guard.blocked_reason || '—');
+    appendKV(guardBox, 'Idempotency key', guard.idempotency_key || '—');
+
+    const decisionBox = $('#decision');
+    decisionBox.replaceChildren();
+    appendKV(decisionBox, 'Resolution', state.decision?.resolution || '—');
+    appendKV(decisionBox, 'Confidence', state.decision?.confidence ?? '—');
+    appendKV(decisionBox, 'Rationale', state.decision?.rationale || '—');
+
+    const replyBox = $('#reply');
+    replyBox.replaceChildren();
+    appendKV(replyBox, 'Draft', state.reply?.draft || '—');
+    appendKV(replyBox, 'Linter', state.reply?.linter_passed === null || state.reply?.linter_passed === undefined
+      ? 'not run' : state.reply.linter_passed ? 'PASS' : 'FAIL');
+    appendKV(replyBox, 'Linter issues', (state.reply?.linter_issues || []).join('; ') || '—');
+
+    const actionBox = $('#action');
+    actionBox.replaceChildren();
+    appendKV(actionBox, 'Action', state.action_result?.action_taken || 'No action');
+    appendKV(actionBox, 'Response', JSON.stringify(state.action_result?.api_response || null));
+    appendKV(actionBox, 'Reply delivery', JSON.stringify(state.action_result?.reply_api_response || null));
+    if (state.errors?.length) showError(errorBanner, state.errors.join(' · '));
+  }
+
+  async function loadCalls() {
+    const box = $('#calls');
+    box.replaceChildren();
+    const calls = await request('/mock/calls');
+    if (!calls.length) { box.append(el('span', 'empty', 'No mock writes recorded.')); return; }
+    for (const call of calls) {
+      const row = el('div', 'call');
+      row.append(el('strong', '', `${call.method} ${call.path}`));
+      row.append(document.createTextNode(` · key=${call.idempotency_key || 'none'} · ${call.timestamp}\n${JSON.stringify(call.body)}`));
+      box.append(row);
+    }
+  }
+
+  async function runTicket() {
+    clearError(errorBanner);
+    let payload;
+    const customText = $('#customTicket').value.trim();
+    if (customText) {
+      try { payload = JSON.parse(customText); }
+      catch { showError(errorBanner, 'Custom ticket must be valid JSON.'); return; }
+      if (!payload || !Number.isInteger(Number(payload.id))) {
+        showError(errorBanner, 'Custom ticket JSON needs an integer id.'); return;
+      }
+      payload.id = Number(payload.id);
+    } else if ($('#ticketSelect').value) {
+      payload = { id: Number($('#ticketSelect').value) };
+    } else {
+      showError(errorBanner, 'Choose a seeded ticket or enter a custom ticket.'); return;
+    }
+    resetRun();
+    setLoading(true);
+    $('#runMeta').append(el('span', 'spinner'), document.createTextNode(' Processing ticket…'));
+    const started = performance.now();
+    try {
+      const state = await request('/tickets/process', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+      });
+      renderState(state);
+      renderPipeline(state.audit);
+      $('#runMeta').textContent = `${Math.round(performance.now() - started)} ms total · ${state.errors?.length ? 'completed with errors' : 'complete'}`;
+      await loadCalls();
+    } catch (error) {
+      showError(errorBanner, error.message);
+      $('#runMeta').textContent = 'Run failed';
+      pipeline.replaceChildren(el('div', 'empty', 'No pipeline result was returned.'));
+    } finally { setLoading(false); }
+  }
+
+  async function loadApprovals() {
+    const list = $('#approvalList');
+    list.replaceChildren();
+    try {
+      const approvals = await request('/approvals');
+      $('#approvalCount').textContent = approvals.length ? `(${approvals.length})` : '';
+      if (!approvals.length) { list.append(el('span', 'empty', 'No pending approvals.')); return; }
+      approvals.forEach(approval => {
+        const card = el('article', 'approval');
+        card.append(el('strong', '', `Ticket ${approval.ticket_id} · ${approval.resolution}`));
+        card.append(el('p', '', approval.summary));
+        card.append(el('p', '', approval.recommended_action));
+        const actions = el('div', 'approval-actions');
+        for (const action of ['approve', 'reject']) {
+          const button = el('button', `btn ${action === 'reject' ? 'danger' : ''}`, action[0].toUpperCase() + action.slice(1));
+          button.addEventListener('click', async () => {
+            clearError($('#approvalError'));
+            button.disabled = true;
+            try {
+              await request(`/approvals/${encodeURIComponent(approval.approval_id)}/${action}`, { method: 'POST' });
+              await loadApprovals();
+            } catch (error) { showError($('#approvalError'), error.message); button.disabled = false; }
+          });
+          actions.append(button);
         }
-        
-        runNextStep();
-    })
-    .catch(err => {
-        console.error('Error fetching ticket:', err);
-        evidenceDiv.innerHTML = '<div class="field">Error loading ticket data</div>';
-    });
-});
+        card.append(actions);
+        list.append(card);
+      });
+    } catch (error) { showError($('#approvalError'), error.message); }
+  }
 
-// Run analysis
-runBtn.addEventListener('click', () => {
-    if (!currentTicket) {
-        alert('Please select a ticket first');
-        return;
+  function renderScorecard(data) {
+    const container = $('#scorecardContent');
+    container.replaceChildren();
+    if (!data || typeof data !== 'object') { container.append(el('span', 'empty', 'Scorecard response is empty.')); return; }
+    const summary = el('div');
+    const total = data.total_scenarios ?? data.total ?? '—';
+    summary.append(el('div', 'score-big', `${data.resolution_accuracy ?? '—'}`));
+    summary.append(el('div', '', `Resolution accuracy · ${total} scenarios`));
+    container.append(summary);
+    const table = el('table', 'table');
+    const header = el('tr');
+    ['Metric', 'Value'].forEach(text => header.append(el('th', '', text)));
+    table.append(header);
+    for (const [key, value] of Object.entries(data)) {
+      if (key === 'details' || typeof value === 'object') continue;
+      const row = el('tr'); row.append(el('td', '', key), el('td', '', value)); table.append(row);
     }
+    container.append(table);
+  }
 
-    runBtn.disabled = true;
-    runBtn.textContent = 'Running...';
-    
-    // Simulate the pipeline steps
-    const stepNames = ['ingest', 'classify', 'identity_check_initial', 'investigate', 'identity_check', 'policy', 'decide', 'guardrail', 'act', 'reply', 'audit'];
-    
-    let stepIdx = 0;
-    function runNextStep() {
-        if (stepIdx >= stepNames.length) {
-            showResults();
-            return;
-        }
-        
-        const stepName = stepNames[stepIdx];
-        const stepEl = document.createElement('div');
-        stepEl.className = 'step running';
-        stepEl.textContent = stepName;
-        steps.appendChild(stepEl);
-        
-        stepIdx++;
-        setTimeout(runNextStep, 500);
+  async function loadScorecard() {
+    clearError($('#scorecardError'));
+    try { renderScorecard(await request('/evals/scorecard')); }
+    catch (error) { $('#scorecardContent').replaceChildren(); showError($('#scorecardError'), error.message); }
+  }
+
+  document.querySelectorAll('.nav button').forEach(button => button.addEventListener('click', () => {
+    document.querySelectorAll('.nav button').forEach(item => item.classList.toggle('active', item === button));
+    for (const [page, selector] of [['run', '#runPage'], ['approvals', '#approvalsPage'], ['scorecard', '#scorecardPage']]) {
+      $(selector).classList.toggle('hidden', page !== button.dataset.page);
     }
-    
-    runNextStep();
-}
-
-// Show results
-function showResults() {
-    runBtn.disabled = false;
-    runBtn.textContent = 'Run Analysis';
-    
-    // Build scorecard from results
-    let totalScore = 0;
-    let totalMax = results.length * 2;
-    
-    results.forEach(r => {
-        if (r.resolution_matched) totalScore += 1;
-        if (r.action_matched) totalScore += 1;
-    });
-    
-    showScorecard(totalScore, totalMax);
-    
-    // Display summary
-    evidenceDiv.innerHTML = `<div class="field">Resolution: ${results[r].resolution || 'N/A'}<br>Action: ${results[r].action || 'N/A'}</div>`;
-    decisionDiv.textContent = `Resolution: ${results[r].resolution || 'N/A'}`;
-    replyDiv.textContent = `Action: ${results[r].action || 'N/A'}`;
-}
-
-// Initialize on load
-initTickets();
+    if (button.dataset.page === 'approvals') loadApprovals();
+    if (button.dataset.page === 'scorecard') loadScorecard();
+  }));
+  runButton.addEventListener('click', runTicket);
+  $('#resetBtn').addEventListener('click', resetRun);
+  $('#refreshApprovals').addEventListener('click', loadApprovals);
+  $('#refreshScorecard').addEventListener('click', loadScorecard);
+  loadStatus();
+  loadTickets();
+})();

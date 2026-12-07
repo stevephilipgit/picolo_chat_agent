@@ -97,6 +97,16 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
         except httpx.HTTPError:
             raise HTTPException(502, "Mock ticket service unavailable.") from None
 
+    @app.get("/mock/calls")
+    async def mock_calls():
+        try:
+            async with httpx.AsyncClient(timeout=5) as client:
+                response = await client.get(f"{os.getenv('MOCK_API_BASE_URL', 'http://127.0.0.1:8000')}/_calls")
+                response.raise_for_status()
+                return response.json()
+        except httpx.HTTPError:
+            raise HTTPException(502, "Mock call log is unavailable.") from None
+
     @app.get("/tickets/{ticket_id}/trace")
     async def trace(ticket_id: int):
         entries = await run_in_threadpool(app.state.runtime.trace, ticket_id)
