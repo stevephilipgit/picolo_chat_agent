@@ -1,18 +1,26 @@
 import httpx
+import os
+import socket
 import threading
 import time
 
 from fastapi.testclient import TestClient
+import pytest
+import uvicorn
 
 from agent.api import create_app
 from agent.approvals import ApprovalStore
 from agent.graph import initial_state
-from agent.state import AuditEntry
+from agent.llm import FakeLLM
+from agent.state import AuditEntry, Classification
 
 
 class RuntimeStub:
-    def __init__(self, path):
+    def __init__(self, path, mock_url=None):
         self.approval_store = ApprovalStore(str(path))
+        self.mock_url = mock_url
+        self.llm = FakeLLM({"classify": [{"intents": [], "order_id": None,
+                                           "sentiment": "neutral", "urgency": "normal"}]})
         self.calls = 0
         self.trace_entries = []
         self.processed = set()
@@ -20,7 +28,11 @@ class RuntimeStub:
     def process(self, ticket):
         self.calls += 1
         self.processed.add(ticket["id"])
+        self.llm.generate_structured("classify", "test", {}, Classification, "fake-test")
         time.sleep(0.03)
+        if self.mock_url:
+            httpx.post(f"{self.mock_url}/gorgias/tickets/{ticket['id']}/messages",
+                       json={"body": "Done"}, headers={"idempotency-key": f"api-test-{ticket['id']}"}).raise_for_status()
         state = initial_state(ticket)
         self.trace_entries = [AuditEntry(node="ingest", timestamp=__import__("datetime").datetime.now(
             __import__("datetime").timezone.utc), input_summary="ticket", output_summary="ingested",
@@ -43,13 +55,41 @@ def api_client(runtime):
     app.state.fetch_ticket = missing_ticket
     return TestClient(app)
 
-def test_process_trace_and_concurrent_duplicate_is_idempotent(tmp_path):
-    runtime = RuntimeStub(tmp_path / "agent.db")
+
+@pytest.fixture(scope="module")
+def live_mock(tmp_path_factory):
+    database = tmp_path_factory.mktemp("agent-api-mock") / "mock.db"
+    previous = os.environ.get("DATABASE_PATH")
+    os.environ["DATABASE_PATH"] = str(database)
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config("mock_server.main:app", host="127.0.0.1", port=port,
+                                           log_level="error"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 8
+    while not server.started and time.monotonic() < deadline:
+        time.sleep(0.01)
+    if not server.started:
+        raise RuntimeError("Mock server did not start for API tests")
+    yield f"http://127.0.0.1:{port}"
+    server.should_exit = True
+    thread.join(timeout=5)
+    if previous is None:
+        os.environ.pop("DATABASE_PATH", None)
+    else:
+        os.environ["DATABASE_PATH"] = previous
+
+def test_process_trace_and_concurrent_duplicate_is_idempotent(tmp_path, live_mock):
+    runtime = RuntimeStub(tmp_path / "agent.db", live_mock)
     client = api_client(runtime)
     payload = {"id": 5001, "subject": "stuck", "body": "<script>alert(1)</script>"}
     with concurrent_requests(client, payload) as responses:
         assert all(response.status_code == 200 for response in responses)
     assert runtime.calls == 1
+    calls = httpx.get(f"{live_mock}/_calls").json()
+    assert len([call for call in calls if call["path"].endswith("/gorgias/tickets/5001/messages")]) == 1
     node = client.get("/tickets/5001/trace").json()["nodes"][0]
     assert node["node"] == "ingest"
     assert (node["model"], node["tokens"], node["latency_ms"], node["branch_taken"]) == ("fake", 3, 12, "classify")
