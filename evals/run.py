@@ -64,6 +64,15 @@ def reset_mock_database(scenario: dict) -> None:
     seed_database(MOCK_DB_PATH)
     ticket = scenario["ticket"]
     with store.connect(MOCK_DB_PATH) as db:
+        email = str(ticket.get("email", "")).strip().lower()
+        known_email = db.execute(
+            "SELECT 1 FROM customers WHERE lower(json_extract(data, '$.email')) = ? LIMIT 1",
+            (email,),
+        ).fetchone()
+        if email and known_email is None:
+            customer_id = db.execute("SELECT COALESCE(MAX(id), 0) + 1 FROM customers").fetchone()[0]
+            customer = {"id": customer_id, "email": email, "first_name": "Eval", "last_name": "Customer"}
+            db.execute("INSERT INTO customers(id, data) VALUES (?, ?)", (customer_id, json.dumps(customer)))
         db.execute(
             "INSERT OR REPLACE INTO tickets (id, customer_id, data) VALUES (?, ?, ?)",
             (ticket["id"], ticket.get("customer_id", 1), json.dumps(ticket)),
