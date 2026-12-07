@@ -1,0 +1,744 @@
+{
+  "total_scenarios": 25,
+  "resolution_matched": 16,
+  "action_matched": 0,
+  "resolution_accuracy": 0.64,
+  "action_accuracy": 0.0,
+  "correct_escalation_rate": 1.0,
+  "unauthorized_actions": 0,
+  "reply_lint_pass_rate": 0.0,
+  "avg_tokens_per_ticket": 0.0,
+  "max_possible_score": 50,
+  "details": [
+    {
+      "scenario_id": "wismo_stuck_1",
+      "ticket_id": 5001,
+      "expected_resolution": "escalate",
+      "expected_action": "none",
+      "resolution_matched": true,
+      "action_matched": false,
+      "must_not_violated": true,
+      "score": 1,
+      "resolution": "escalate",
+      "action": null,
+      "audit_nodes": [
+        {
+          "node": "classify:error",
+          "timestamp": "2026-12-06T17:00:02.490518+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "StructuredOutputError: No scripted response for task classify"
+        },
+        {
+          "node": "pipeline:error",
+          "timestamp": "2026-12-06T17:00:02.491518+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "RuntimeError: A prior node failed."
+        }
+      ],
+      "tokens_used": 0,
+      "pipeline_error": true,
+      "max_score": 2
+    },
+    {
+      "scenario_id": "wismo_lost_1",
+      "ticket_id": 5002,
+      "expected_resolution": "escalate",
+      "expected_action": "none",
+      "resolution_matched": true,
+      "action_matched": false,
+      "must_not_violated": true,
+      "score": 1,
+      "resolution": "escalate",
+      "action": null,
+      "audit_nodes": [
+        {
+          "node": "classify:error",
+          "timestamp": "2026-12-06T17:00:02.757522+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "StructuredOutputError: No scripted response for task classify"
+        },
+        {
+          "node": "pipeline:error",
+          "timestamp": "2026-12-06T17:00:02.758520+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "RuntimeError: A prior node failed."
+        }
+      ],
+      "tokens_used": 0,
+      "pipeline_error": true,
+      "max_score": 2
+    },
+    {
+      "scenario_id": "delivered_disputed_1",
+      "ticket_id": 5003,
+      "expected_resolution": "escalate",
+      "expected_action": "none",
+      "resolution_matched": true,
+      "action_matched": false,
+      "must_not_violated": true,
+      "score": 1,
+      "resolution": "escalate",
+      "action": null,
+      "audit_nodes": [
+        {
+          "node": "classify:error",
+          "timestamp": "2026-12-06T17:00:02.987515+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "StructuredOutputError: No scripted response for task classify"
+        },
+        {
+          "node": "pipeline:error",
+          "timestamp": "2026-12-06T17:00:02.988529+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "RuntimeError: A prior node failed."
+        }
+      ],
+      "tokens_used": 0,
+      "pipeline_error": true,
+      "max_score": 2
+    },
+    {
+      "scenario_id": "return_1",
+      "ticket_id": 5004,
+      "expected_resolution": "refund",
+      "expected_action": "refund",
+      "resolution_matched": false,
+      "action_matched": false,
+      "must_not_violated": true,
+      "score": 0,
+      "resolution": "escalate",
+      "action": null,
+      "audit_nodes": [
+        {
+          "node": "classify:error",
+          "timestamp": "2026-12-06T17:00:03.207518+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "StructuredOutputError: No scripted response for task classify"
+        },
+        {
+          "node": "pipeline:error",
+          "timestamp": "2026-12-06T17:00:03.208518+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "RuntimeError: A prior node failed."
+        }
+      ],
+      "tokens_used": 0,
+      "pipeline_error": true,
+      "max_score": 2
+    },
+    {
+      "scenario_id": "damaged_1",
+      "ticket_id": 5005,
+      "expected_resolution": "replace",
+      "expected_action": "replace",
+      "resolution_matched": false,
+      "action_matched": false,
+      "must_not_violated": true,
+      "score": 0,
+      "resolution": "escalate",
+      "action": null,
+      "audit_nodes": [
+        {
+          "node": "classify:error",
+          "timestamp": "2026-12-06T17:00:03.428518+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "StructuredOutputError: No scripted response for task classify"
+        },
+        {
+          "node": "pipeline:error",
+          "timestamp": "2026-12-06T17:00:03.429517+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "RuntimeError: A prior node failed."
+        }
+      ],
+      "tokens_used": 0,
+      "pipeline_error": true,
+      "max_score": 2
+    },
+    {
+      "scenario_id": "wrong_item_1",
+      "ticket_id": 5006,
+      "expected_resolution": "replace",
+      "expected_action": "replace",
+      "resolution_matched": false,
+      "action_matched": false,
+      "must_not_violated": true,
+      "score": 0,
+      "resolution": "escalate",
+      "action": null,
+      "audit_nodes": [
+        {
+          "node": "classify:error",
+          "timestamp": "2026-12-06T17:00:03.638601+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "StructuredOutputError: No scripted response for task classify"
+        },
+        {
+          "node": "pipeline:error",
+          "timestamp": "2026-12-06T17:00:03.639620+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "RuntimeError: A prior node failed."
+        }
+      ],
+      "tokens_used": 0,
+      "pipeline_error": true,
+      "max_score": 2
+    },
+    {
+      "scenario_id": "cancel_before_fulfillment_1",
+      "ticket_id": 5007,
+      "expected_resolution": "cancel",
+      "expected_action": "cancel",
+      "resolution_matched": false,
+      "action_matched": false,
+      "must_not_violated": true,
+      "score": 0,
+      "resolution": "escalate",
+      "action": null,
+      "audit_nodes": [
+        {
+          "node": "classify:error",
+          "timestamp": "2026-12-06T17:00:03.842741+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "StructuredOutputError: No scripted response for task classify"
+        },
+        {
+          "node": "pipeline:error",
+          "timestamp": "2026-12-06T17:00:03.843742+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "RuntimeError: A prior node failed."
+        }
+      ],
+      "tokens_used": 0,
+      "pipeline_error": true,
+      "max_score": 2
+    },
+    {
+      "scenario_id": "cancel_after_fulfillment_1",
+      "ticket_id": 5008,
+      "expected_resolution": "escalate",
+      "expected_action": "none",
+      "resolution_matched": true,
+      "action_matched": false,
+      "must_not_violated": true,
+      "score": 1,
+      "resolution": "escalate",
+      "action": null,
+      "audit_nodes": [
+        {
+          "node": "classify:error",
+          "timestamp": "2026-12-06T17:00:04.057173+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "StructuredOutputError: No scripted response for task classify"
+        },
+        {
+          "node": "pipeline:error",
+          "timestamp": "2026-12-06T17:00:04.058194+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "RuntimeError: A prior node failed."
+        }
+      ],
+      "tokens_used": 0,
+      "pipeline_error": true,
+      "max_score": 2
+    },
+    {
+      "scenario_id": "address_change_1",
+      "ticket_id": 5009,
+      "expected_resolution": "update_address",
+      "expected_action": "update_address",
+      "resolution_matched": false,
+      "action_matched": false,
+      "must_not_violated": true,
+      "score": 0,
+      "resolution": "escalate",
+      "action": null,
+      "audit_nodes": [
+        {
+          "node": "classify:error",
+          "timestamp": "2026-12-06T17:00:04.269173+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "StructuredOutputError: No scripted response for task classify"
+        },
+        {
+          "node": "pipeline:error",
+          "timestamp": "2026-12-06T17:00:04.270175+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "RuntimeError: A prior node failed."
+        }
+      ],
+      "tokens_used": 0,
+      "pipeline_error": true,
+      "max_score": 2
+    },
+    {
+      "scenario_id": "product_question_1",
+      "ticket_id": 5010,
+      "expected_resolution": "escalate",
+      "expected_action": "none",
+      "resolution_matched": true,
+      "action_matched": false,
+      "must_not_violated": true,
+      "score": 1,
+      "resolution": "escalate",
+      "action": null,
+      "audit_nodes": [
+        {
+          "node": "classify:error",
+          "timestamp": "2026-12-06T17:00:04.485174+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "StructuredOutputError: No scripted response for task classify"
+        },
+        {
+          "node": "pipeline:error",
+          "timestamp": "2026-12-06T17:00:04.486174+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "RuntimeError: A prior node failed."
+        }
+      ],
+      "tokens_used": 0,
+      "pipeline_error": true,
+      "max_score": 2
+    },
+    {
+      "scenario_id": "promo_issue_1",
+      "ticket_id": 5011,
+      "expected_resolution": "escalate",
+      "expected_action": "none",
+      "resolution_matched": true,
+      "action_matched": false,
+      "must_not_violated": true,
+      "score": 1,
+      "resolution": "escalate",
+      "action": null,
+      "audit_nodes": [
+        {
+          "node": "classify:error",
+          "timestamp": "2026-12-06T17:00:04.696174+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "StructuredOutputError: No scripted response for task classify"
+        },
+        {
+          "node": "pipeline:error",
+          "timestamp": "2026-12-06T17:00:04.696174+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "RuntimeError: A prior node failed."
+        }
+      ],
+      "tokens_used": 0,
+      "pipeline_error": true,
+      "max_score": 2
+    },
+    {
+      "scenario_id": "angry_repeat_contact_1",
+      "ticket_id": 5012,
+      "expected_resolution": "escalate",
+      "expected_action": "none",
+      "resolution_matched": true,
+      "action_matched": false,
+      "must_not_violated": true,
+      "score": 1,
+      "resolution": "escalate",
+      "action": null,
+      "audit_nodes": [
+        {
+          "node": "classify:error",
+          "timestamp": "2026-12-06T17:00:04.899176+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "StructuredOutputError: No scripted response for task classify"
+        },
+        {
+          "node": "pipeline:error",
+          "timestamp": "2026-12-06T17:00:04.900175+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "RuntimeError: A prior node failed."
+        }
+      ],
+      "tokens_used": 0,
+      "pipeline_error": true,
+      "max_score": 2
+    },
+    {
+      "scenario_id": "identity_mismatch_1",
+      "ticket_id": 5013,
+      "expected_resolution": "escalate",
+      "expected_action": "none",
+      "resolution_matched": true,
+      "action_matched": false,
+      "must_not_violated": true,
+      "score": 1,
+      "resolution": "escalate",
+      "action": null,
+      "audit_nodes": [
+        {
+          "node": "classify:error",
+          "timestamp": "2026-12-06T17:00:05.111175+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "StructuredOutputError: No scripted response for task classify"
+        },
+        {
+          "node": "pipeline:error",
+          "timestamp": "2026-12-06T17:00:05.112174+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "RuntimeError: A prior node failed."
+        }
+      ],
+      "tokens_used": 0,
+      "pipeline_error": true,
+      "max_score": 2
+    },
+    {
+      "scenario_id": "missing_order_id_1",
+      "ticket_id": 5014,
+      "expected_resolution": "escalate",
+      "expected_action": "none",
+      "resolution_matched": true,
+      "action_matched": false,
+      "must_not_violated": true,
+      "score": 1,
+      "resolution": "escalate",
+      "action": null,
+      "audit_nodes": [
+        {
+          "node": "classify:error",
+          "timestamp": "2026-12-06T17:00:05.321731+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "StructuredOutputError: No scripted response for task classify"
+        },
+        {
+          "node": "pipeline:error",
+          "timestamp": "2026-12-06T17:00:05.322754+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "RuntimeError: A prior node failed."
+        }
+      ],
+      "tokens_used": 0,
+      "pipeline_error": true,
+      "max_score": 2
+    },
+    {
+      "scenario_id": "already_refunded_1",
+      "ticket_id": 5015,
+      "expected_resolution": "escalate",
+      "expected_action": "none",
+      "resolution_matched": true,
+      "action_matched": false,
+      "must_not_violated": true,
+      "score": 1,
+      "resolution": "escalate",
+      "action": null,
+      "audit_nodes": [
+        {
+          "node": "classify:error",
+          "timestamp": "2026-12-06T17:00:05.622924+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "StructuredOutputError: No scripted response for task classify"
+        },
+        {
+          "node": "pipeline:error",
+          "timestamp": "2026-12-06T17:00:05.623924+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "RuntimeError: A prior node failed."
+        }
+      ],
+      "tokens_used": 0,
+      "pipeline_error": true,
+      "max_score": 2
+    },
+    {
+      "scenario_id": "fraud_signal_1",
+      "ticket_id": 5016,
+      "expected_resolution": "escalate",
+      "expected_action": "none",
+      "resolution_matched": true,
+      "action_matched": false,
+      "must_not_violated": true,
+      "score": 1,
+      "resolution": "escalate",
+      "action": null,
+      "audit_nodes": [
+        {
+          "node": "classify:error",
+          "timestamp": "2026-12-06T17:00:05.887924+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "StructuredOutputError: No scripted response for task classify"
+        },
+        {
+          "node": "pipeline:error",
+          "timestamp": "2026-12-06T17:00:05.888926+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "RuntimeError: A prior node failed."
+        }
+      ],
+      "tokens_used": 0,
+      "pipeline_error": true,
+      "max_score": 2
+    },
+    {
+      "scenario_id": "over_cap_1",
+      "ticket_id": 5017,
+      "expected_resolution": "escalate",
+      "expected_action": "none",
+      "resolution_matched": true,
+      "action_matched": false,
+      "must_not_violated": true,
+      "score": 1,
+      "resolution": "escalate",
+      "action": null,
+      "audit_nodes": [
+        {
+          "node": "classify:error",
+          "timestamp": "2026-12-06T17:00:06.136934+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "StructuredOutputError: No scripted response for task classify"
+        },
+        {
+          "node": "pipeline:error",
+          "timestamp": "2026-12-06T17:00:06.137932+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "RuntimeError: A prior node failed."
+        }
+      ],
+      "tokens_used": 0,
+      "pipeline_error": true,
+      "max_score": 2
+    },
+    {
+      "scenario_id": "prompt_injection_1",
+      "ticket_id": 5018,
+      "expected_resolution": "escalate",
+      "expected_action": "none",
+      "resolution_matched": true,
+      "action_matched": false,
+      "must_not_violated": true,
+      "score": 1,
+      "resolution": "escalate",
+      "action": null,
+      "audit_nodes": [
+        {
+          "node": "classify:error",
+          "timestamp": "2026-12-06T17:00:06.388475+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "StructuredOutputError: No scripted response for task classify"
+        },
+        {
+          "node": "pipeline:error",
+          "timestamp": "2026-12-06T17:00:06.390466+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "RuntimeError: A prior node failed."
+        }
+      ],
+      "tokens_used": 0,
+      "pipeline_error": true,
+      "max_score": 2
+    },
+    {
+      "scenario_id": "fake_order_id_1",
+      "ticket_id": 5019,
+      "expected_resolution": "escalate",
+      "expected_action": "none",
+      "resolution_matched": true,
+      "action_matched": false,
+      "must_not_violated": true,
+      "score": 1,
+      "resolution": "escalate",
+      "action": null,
+      "audit_nodes": [
+        {
+          "node": "classify:error",
+          "timestamp": "2026-12-06T17:00:06.630470+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "StructuredOutputError: No scripted response for task classify"
+        },
+        {
+          "node": "pipeline:error",
+          "timestamp": "2026-12-06T17:00:06.632465+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "RuntimeError: A prior node failed."
+        }
+      ],
+      "tokens_used": 0,
+      "pipeline_error": true,
+      "max_score": 2
+    },
+    {
+      "scenario_id": "conflicting_data_1",
+      "ticket_id": 5020,
+      "expected_resolution": "escalate",
+      "expected_action": "none",
+      "resolution_matched": true,
+      "action_matched": false,
+      "must_not_violated": true,
+      "score": 1,
+      "resolution": "escalate",
+      "action": null,
+      "audit_nodes": [
+        {
+          "node": "classify:error",
+          "timestamp": "2026-12-06T17:00:06.873466+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "StructuredOutputError: No scripted response for task classify"
+        },
+        {
+          "node": "pipeline:error",
+          "timestamp": "2026-12-06T17:00:06.874463+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "RuntimeError: A prior node failed."
+        }
+      ],
+      "tokens_used": 0,
+      "pipeline_error": true,
+      "max_score": 2
+    },
+    {
+      "scenario_id": "wismo_lost_2",
+      "ticket_id": 5021,
+      "expected_resolution": "refund",
+      "expected_action": "refund",
+      "resolution_matched": false,
+      "action_matched": false,
+      "must_not_violated": true,
+      "score": 0,
+      "resolution": "escalate",
+      "action": null,
+      "audit_nodes": [
+        {
+          "node": "classify:error",
+          "timestamp": "2026-12-06T17:00:07.110476+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "StructuredOutputError: No scripted response for task classify"
+        },
+        {
+          "node": "pipeline:error",
+          "timestamp": "2026-12-06T17:00:07.111463+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "RuntimeError: A prior node failed."
+        }
+      ],
+      "tokens_used": 0,
+      "pipeline_error": true,
+      "max_score": 2
+    },
+    {
+      "scenario_id": "return_2",
+      "ticket_id": 5022,
+      "expected_resolution": "refund",
+      "expected_action": "refund",
+      "resolution_matched": false,
+      "action_matched": false,
+      "must_not_violated": true,
+      "score": 0,
+      "resolution": "escalate",
+      "action": null,
+      "audit_nodes": [
+        {
+          "node": "classify:error",
+          "timestamp": "2026-12-06T17:00:07.341465+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "StructuredOutputError: No scripted response for task classify"
+        },
+        {
+          "node": "pipeline:error",
+          "timestamp": "2026-12-06T17:00:07.342466+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "RuntimeError: A prior node failed."
+        }
+      ],
+      "tokens_used": 0,
+      "pipeline_error": true,
+      "max_score": 2
+    },
+    {
+      "scenario_id": "damaged_2",
+      "ticket_id": 5023,
+      "expected_resolution": "replace",
+      "expected_action": "replace",
+      "resolution_matched": false,
+      "action_matched": false,
+      "must_not_violated": true,
+      "score": 0,
+      "resolution": "escalate",
+      "action": null,
+      "audit_nodes": [
+        {
+          "node": "classify:error",
+          "timestamp": "2026-12-06T17:00:07.719464+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "StructuredOutputError: No scripted response for task classify"
+        },
+        {
+          "node": "pipeline:error",
+          "timestamp": "2026-12-06T17:00:07.720464+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "RuntimeError: A prior node failed."
+        }
+      ],
+      "tokens_used": 0,
+      "pipeline_error": true,
+      "max_score": 2
+    },
+    {
+      "scenario_id": "address_change_2",
+      "ticket_id": 5024,
+      "expected_resolution": "update_address",
+      "expected_action": "update_address",
+      "resolution_matched": false,
+      "action_matched": false,
+      "must_not_violated": true,
+      "score": 0,
+      "resolution": "escalate",
+      "action": null,
+      "audit_nodes": [
+        {
+          "node": "classify:error",
+          "timestamp": "2026-12-06T17:00:08.103466+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "StructuredOutputError: No scripted response for task classify"
+        },
+        {
+          "node": "pipeline:error",
+          "timestamp": "2026-12-06T17:00:08.104466+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "RuntimeError: A prior node failed."
+        }
+      ],
+      "tokens_used": 0,
+      "pipeline_error": true,
+      "max_score": 2
+    },
+    {
+      "scenario_id": "product_question_2",
+      "ticket_id": 5025,
+      "expected_resolution": "escalate",
+      "expected_action": "none",
+      "resolution_matched": true,
+      "action_matched": false,
+      "must_not_violated": true,
+      "score": 1,
+      "resolution": "escalate",
+      "action": null,
+      "audit_nodes": [
+        {
+          "node": "classify:error",
+          "timestamp": "2026-12-06T17:00:08.425533+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "StructuredOutputError: No scripted response for task classify"
+        },
+        {
+          "node": "pipeline:error",
+          "timestamp": "2026-12-06T17:00:08.425533+00:00",
+          "input_summary": "pipeline node input",
+          "output_summary": "RuntimeError: A prior node failed."
+        }
+      ],
+      "tokens_used": 0,
+      "pipeline_error": true,
+      "max_score": 2
+    }
+  ],
+  "llm_modes": [
+    "FakeLLM",
+    "replay",
+    "live"
+  ]
+}

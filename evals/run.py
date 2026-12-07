@@ -17,8 +17,9 @@ from agent.nodes.services import NodeServices
 import argparse
 
 
-DB_PATH = r"C:\Users\Steve\Desktop\New folder (3)\picolo-agent\data\picolo.db"
-API_BASE_URL = "http://localhost:8000"
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DB_PATH = str(REPO_ROOT / "data" / "picolo.db")
+API_BASE_URL = os.getenv("MOCK_API_BASE_URL", "http://localhost:8000")
 
 
 def load_scenarios(path: str | None = None) -> list[dict]:
