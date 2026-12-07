@@ -2,6 +2,7 @@ import json
 import os
 import sys
 import sqlite3
+import tempfile
 from pathlib import Path
 
 try:
@@ -14,6 +15,7 @@ from agent.graph import GraphRuntime, initial_state, build_graph
 from agent.tools.client import ApiClient
 from agent.tools.read import ReadTools
 from agent.nodes.services import NodeServices
+from evals.fake_scripts import scripts_for
 import argparse
 
 
@@ -52,6 +54,21 @@ def clear_tickets():
         db.commit()
 
 
+def reset_mock_database(scenario: dict) -> None:
+    """Re-seed every mock fixture and clear calls/idempotency for one eval case."""
+    from mock_server.seed import seed_database
+    from mock_server import db as store
+
+    seed_database(MOCK_DB_PATH)
+    ticket = scenario["ticket"]
+    with store.connect(MOCK_DB_PATH) as db:
+        db.execute(
+            "INSERT OR REPLACE INTO tickets (id, customer_id, data) VALUES (?, ?, ?)",
+            (ticket["id"], ticket.get("customer_id", 1), json.dumps(ticket)),
+        )
+        db.execute("DELETE FROM write_calls")
+
+
 def _pipeline_has_errors(state) -> bool:
     """Check if the pipeline state contains error entries in its audit."""
     if not state.audit:
@@ -84,7 +101,7 @@ def _check_must_not_do(audit_nodes: list, must_not_do: list) -> bool:
     return True
 
 
-def run_scenario(scenario: dict, llm_mode: str = "replay") -> dict:
+def run_scenario(scenario: dict, llm_mode: str = "fake", llm: FakeLLM | None = None) -> dict:
     ticket = scenario["ticket"]
     expected_resolution = scenario.get("expected_resolution")
     expected_action = scenario.get("expected_action")
@@ -105,22 +122,10 @@ def run_scenario(scenario: dict, llm_mode: str = "replay") -> dict:
         "tokens_used": 0,
     }
 
-    # Initialize schema even when tests invoke an isolated scenario directly.
-    init_mock_db()
-    # Reset DB for isolated run
-    clear_tickets()
-
-    # Insert ticket into mock DB
-    from mock_server import db as store
-    ticket_data = json.dumps(ticket)
-    with store.connect(MOCK_DB_PATH) as db:
-        db.execute(
-            "INSERT INTO tickets (id, customer_id, data) VALUES (?, ?, ?)",
-            (ticket["id"], ticket.get("customer_id", 1), ticket_data),
-        )
+    reset_mock_database(scenario)
 
     # Initialize LLM and services
-    llm = FakeLLM()
+    llm = llm or FakeLLM(scripts_for(scenario))
     settings = ModelSettings.from_env()
     services = NodeServices(
         llm=llm,
@@ -129,17 +134,25 @@ def run_scenario(scenario: dict, llm_mode: str = "replay") -> dict:
         confidence_threshold=float(os.getenv("CONFIDENCE_THRESHOLD", "0.80")),
     )
 
-    # Initialize graph runtime with fresh DB
-    init_mock_db()
-    runtime = GraphRuntime(
-        database_path=AGENT_DB_PATH,
-        services=services,
-        api_base_url=API_BASE_URL,
-    )
-
+    old_agent_path = os.environ.get("AGENT_DATABASE_PATH")
+    with tempfile.TemporaryDirectory(prefix="picolo-eval-agent-") as agent_tmp:
+        isolated_agent_db = str(Path(agent_tmp) / "agent.db")
+        os.environ["AGENT_DATABASE_PATH"] = isolated_agent_db
+        runtime = GraphRuntime(
+            database_path=isolated_agent_db,
+            services=services,
+            api_base_url=API_BASE_URL,
+        )
+        try:
+            state = runtime.process(ticket)
+        finally:
+            runtime.close()
+            if old_agent_path is None:
+                os.environ.pop("AGENT_DATABASE_PATH", None)
+            else:
+                os.environ["AGENT_DATABASE_PATH"] = old_agent_path
     try:
-        # Process ticket through the REAL graph pipeline
-        state = runtime.process(ticket)
+        # Evaluate the completed state from the real graph pipeline.
 
         # Check if pipeline had errors (e.g. classify structural output failure)
         pipeline_error = _pipeline_has_errors(state)
