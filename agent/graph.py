@@ -72,7 +72,9 @@ class GraphRuntime:
         self._connection = sqlite3.connect(str(path), check_same_thread=False)
         self.checkpointer = SqliteSaver(self._connection)
         self.checkpointer.setup()
-        self.approval_store = ApprovalStore(str(path))
+        approval_path = Path(os.getenv("AGENT_DATABASE_PATH", str(path)))
+        approval_path.parent.mkdir(parents=True, exist_ok=True)
+        self.approval_store = ApprovalStore(str(approval_path))
         if services is None:
             client = ApiClient(
                 api_base_url,

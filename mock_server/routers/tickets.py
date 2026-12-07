@@ -19,9 +19,6 @@ def process_ticket(body: dict):
     ticket = store.get("tickets", "id", ticket_id)
     if not ticket:
         raise HTTPException(404, "Ticket not found")
-    # Insert approval entry
-    with store.connect() as db:
-        db.execute("INSERT INTO approvals (ticket_id, status) VALUES (?, 'pending')", (ticket_id,))
     return ticket
 
 

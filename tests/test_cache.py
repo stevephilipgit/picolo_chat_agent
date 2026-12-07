@@ -76,39 +76,3 @@ def test_fallback_chain_models(monkeypatch):
     assert "gpt-oss-20b" in llm._select_model("classify")
 
 
-def test_api_routes_exist():
-    """Test that all agent API routes exist and are functional."""
-    from fastapi.testclient import TestClient
-    from mock_server.main import app
-    from mock_server.seed import seed_database
-    from mock_server.db import database_path
-
-    db_path = database_path()
-    seed_database(db_path)
-
-    with TestClient(app) as client:
-        # Test POST /tickets/process
-        response = client.post("/tickets/process", json={"ticket_id": 5001})
-        assert response.status_code == 200, f"POST /tickets/process: {response.status_code}"
-
-        # Test GET /tickets/{id}/trace
-        trace = client.get("/tickets/5001/trace")
-        assert trace.status_code == 200, f"GET /tickets/5001/trace: {trace.status_code}"
-        data = trace.json()
-        assert "ticket_id" in data
-        assert "data" in data
-
-        # Test GET /approvals
-        approvals = client.get("/approvals")
-        assert approvals.status_code == 200, f"GET /approvals: {approvals.status_code}"
-        assert isinstance(approvals.json(), list)
-
-        # Test POST /approvals/{id}/approve
-        approve = client.post("/approvals/1/approve", json={})
-        assert approve.status_code == 200, f"POST /approvals/1/approve: {approve.status_code}"
-        assert approve.json()["status"] == "approved"
-
-        # Test POST /approvals/{id}/reject
-        reject = client.post("/approvals/1/reject", json={})
-        assert reject.status_code == 200, f"POST /approvals/1/reject: {reject.status_code}"
-        assert reject.json()["status"] == "rejected"

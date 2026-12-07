@@ -18,7 +18,8 @@ import argparse
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-DB_PATH = str(REPO_ROOT / "data" / "picolo.db")
+MOCK_DB_PATH = os.getenv("DATABASE_PATH", str(REPO_ROOT / "data" / "picolo.db"))
+AGENT_DB_PATH = os.getenv("AGENT_DATABASE_PATH", str(REPO_ROOT / "agent_data" / "agent.db"))
 API_BASE_URL = os.getenv("MOCK_API_BASE_URL", "http://localhost:8000")
 
 
@@ -40,14 +41,14 @@ def load_scenarios(path: str | None = None) -> list[dict]:
 
 def init_mock_db():
     from mock_server.db import init_db as _init_db
-    _init_db(DB_PATH)
+    _init_db(MOCK_DB_PATH)
 
 
 def clear_tickets():
     init_mock_db()
-    with sqlite3.connect(DB_PATH) as db:
+    with sqlite3.connect(MOCK_DB_PATH) as db:
         db.execute("DELETE FROM tickets")
-        db.execute("DELETE FROM approvals")
+        db.execute("DELETE FROM write_calls")
         db.commit()
 
 
@@ -112,7 +113,7 @@ def run_scenario(scenario: dict, llm_mode: str = "replay") -> dict:
     # Insert ticket into mock DB
     from mock_server import db as store
     ticket_data = json.dumps(ticket)
-    with store.connect(DB_PATH) as db:
+    with store.connect(MOCK_DB_PATH) as db:
         db.execute(
             "INSERT INTO tickets (id, customer_id, data) VALUES (?, ?, ?)",
             (ticket["id"], ticket.get("customer_id", 1), ticket_data),
@@ -131,7 +132,7 @@ def run_scenario(scenario: dict, llm_mode: str = "replay") -> dict:
     # Initialize graph runtime with fresh DB
     init_mock_db()
     runtime = GraphRuntime(
-        database_path=DB_PATH,
+        database_path=AGENT_DB_PATH,
         services=services,
         api_base_url=API_BASE_URL,
     )
@@ -258,9 +259,9 @@ def output_scorecard(results: list[dict], output_path: str | None = None) -> Non
 
 def _count_unauthorized_actions() -> int:
     count = 0
-    if os.path.exists(DB_PATH):
+    if os.path.exists(MOCK_DB_PATH):
         try:
-            with sqlite3.connect(DB_PATH) as db:
+            with sqlite3.connect(MOCK_DB_PATH) as db:
                 rows = db.execute("SELECT data FROM approvals").fetchall()
                 for row in rows:
                     try:
@@ -312,7 +313,7 @@ def main():
         confidence_threshold=float(os.getenv("CONFIDENCE_THRESHOLD", "0.80")),
     )
     runtime = GraphRuntime(
-        database_path=DB_PATH,
+        database_path=AGENT_DB_PATH,
         services=services,
         api_base_url=API_BASE_URL,
     )
