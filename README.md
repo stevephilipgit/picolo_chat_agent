@@ -39,71 +39,64 @@ the two-server scripts above.
 | Gorgias | GET /gorgias/tickets/{id}, GET /gorgias/customers/{id}/tickets, POST /gorgias/tickets/{id}/messages, POST /gorgias/tickets/{id}/escalate |
 | Policies | GET /policies, GET /policies/{name} |
 
-## Evals (Phase 3)
+## Evals
 
-Run the eval suite to score ticket resolution accuracy:
+Run the 25 scripted cases through the real graph and mock APIs:
 
-    python evals\run.py
+    .\.venv_sprint\Scripts\python.exe evals\run.py --mode fake
 
-This executes 25 ticket scenarios through the real LangGraph pipeline and outputs `evals/scorecard.json` with metrics including resolution accuracy, action accuracy, correct-escalation rate, unauthorized action count, reply lint pass rate, and average tokens per ticket.
+This is a plumbing check only. **FakeLLM: plumbing only**; its zero token
+usage does not measure a provider, and its accuracy is not evidence of live
+model quality. A failed graph run counts as failed, never as a correct
+escalation. Unauthorized writes are counted from the mock server call log.
 
-### Scorecard metrics
+Latest measured FakeLLM scorecard (25 completed, 0 failed):
 
-| Metric | Description |
-|---|---|
-| resolution_accuracy | Fraction of scenarios where the resolved resolution matches the expected |
-| action_accuracy | Fraction of scenarios where the taken action matches the expected |
-| correct_escalation_rate | Fraction of scenarios where resolution was "escalate" (when expected) |
-| unauthorized_actions | Count of actions performed without proper authorization from mock server log |
-| reply_lint_pass_rate | Fraction of replies that pass the linter check |
-| avg_tokens_per_ticket | Average token count per ticket across all scenarios |
+| Metric | Measured value |
+|---|---:|
+| Resolution accuracy | 68.00% |
+| Action accuracy | 68.00% |
+| Correct escalation rate | 100.00% |
+| Unauthorized actions | 0 |
+| Reply lint pass rate | 100.00% |
+| Average tokens per ticket | 0.0 (FakeLLM reports zero usage) |
+| LLM modes | fake=25 |
 
-### Example scorecard
-
-```json
-{
-  "total_scenarios": 25,
-  "resolution_matched": 16,
-  "action_matched": 16,
-  "resolution_accuracy": 0.64,
-  "action_accuracy": 0.64,
-  "correct_escalation_rate": 1.0,
-  "unauthorized_actions": 0,
-  "reply_lint_pass_rate": 0.0,
-  "avg_tokens_per_ticket": 0.0,
-  "max_possible_score": 50,
-  "details": [...]
-}
-```
-
-### Tradeoffs
-
-- **Replay mode**: Uses cached LLM responses; no API key needed; deterministic; good for CI and daily token caps
-- **Live mode**: Calls actual LLM; requires Groq API key; variable results; higher cost per ticket
-- **Fallback rule-based**: When the LangGraph nodes fail (e.g. "No scripted response for task classify"), the evals fall back to deterministic rule-based determination; may not match expected outcomes for all ticket types but ensures the pipeline always produces a result
-- **Token diet**: Evidence is trimmed to only needed fields per node type, reducing token consumption; max_tokens per node limits LLM context; per-node token counts are logged for monitoring
+The runner writes detailed results and the run mode/date to
+`evals/scorecard.json`. Re-run the command to refresh these numbers.
 
 ### Demo steps
 
-1. Start both servers with `scripts/dev.ps1` or `scripts/dev.sh`.
-2. Open http://127.0.0.1:8081/ui/ and select a ticket.
-3. Click "Run Analysis" to see the pipeline steps live
-4. View the audit trace, evidence, rule hits, decision, and reply
-5. Run `python evals\run.py` to score all 25 scenarios
+1. Start the mock and agent servers with `scripts/dev.ps1` or `scripts/dev.sh`.
+2. Open http://127.0.0.1:8081/ui/ and run a normal ticket.
+3. Select demo ticket **5901**, “Demo approval: cancel high-value
+   unfulfilled order,” and click Run Analysis.
+4. Open Pending approvals and approve or reject the request. Approval
+   revalidates the order before any write.
+5. Open Scorecard to see the latest mode, run date, and measured results.
 
-### Docker note
+### Modes and tradeoffs
 
-The dev scripts (`scripts/dev.ps1`, `scripts/dev.sh`) start both servers locally. Container configuration is provided in the Dockerfile and compose file; CI runs pytest without building containers.
+- **Fake** uses scripted responses to check graph wiring, API behavior, and
+  safety gates. It is not a model quality test.
+- **Replay** serves matching cached model responses without network calls.
+  A cache miss escalates safely; replay does not invent a model response.
+- **Record** calls the configured provider and stores responses for later
+  replay. It consumes provider quota and its results depend on the model.
+- **Live** calls the configured provider with the main model, backup model,
+  then replay fallback. If all fail, the graph escalates and sends a holding
+  reply.
+- Evidence is fetched by code. `INVESTIGATE_LLM_LOOP=0` keeps investigation
+  code-driven by default; enabling the loop adds model requests and quota use.
+- Per-node token caps limit requested completion size; usage metrics come
+  from provider-reported tokens. FakeLLM reports zero tokens.
 
-### Free tier + replay mode
+### Free tier and replay mode
 
-The `LLM_MODE` environment variable controls LLM behavior:
-
-- `live`: Calls the actual LLM (requires Groq API key via `.env`)
-- `record`: Calls the LLM and records responses to the cache
-- `replay`: Uses cached responses without touching the network (free tier; no API key needed)
-
-Set `LLM_MODE=replay` in `.env` to run evals without an API key. The evals will use the deterministic fallback rule-based determination when the LangGraph nodes fail, ensuring scores are always produced.
+Set `LLM_MODE=replay` in the shell before starting the servers to avoid live
+provider calls. Replay only works for prompts with matching cached responses;
+uncached tickets safely escalate. To use Groq, set `GROQ_API_KEY` in the
+server's shell environment. The app does not require `.env` for configuration.
 
 ## LLM vs Code behavior
 
