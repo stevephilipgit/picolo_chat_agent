@@ -1,0 +1,235 @@
+import pytest
+
+from agent import llm_cache
+from agent.llm import (
+    CacheMissError,
+    FallbackLLM,
+    FakeLLM,
+    GroqLLM,
+    LLMCallError,
+    RecordingLLM,
+    ReplayLLM,
+    StructuredOutputError,
+    build_llm,
+)
+from agent.state import Classification
+
+VALID_CLASSIFICATION = (
+    '{"intents": ["refund"], "order_id": 1001, '
+    '"sentiment": "negative", "urgency": "high"}'
+)
+
+
+class _Usage:
+    def __init__(self, prompt=11, completion=7):
+        self.prompt_tokens = prompt
+        self.completion_tokens = completion
+
+
+class _Message:
+    def __init__(self, content):
+        self.content = content
+
+
+class _Choice:
+    def __init__(self, content):
+        self.message = _Message(content)
+
+
+class _Response:
+    def __init__(self, content, prompt=11, completion=7):
+        self.choices = [_Choice(content)]
+        self.usage = _Usage(prompt, completion)
+
+
+class _Completions:
+    def __init__(self, responses):
+        self._responses = list(responses)
+        self.calls = []
+
+    def create(self, **kwargs):
+        self.calls.append(kwargs)
+        item = self._responses.pop(0)
+        if isinstance(item, BaseException):
+            raise item
+        return item
+
+
+class _Chat:
+    def __init__(self, responses):
+        self.completions = _Completions(responses)
+
+
+class _Client:
+    def __init__(self, responses):
+        self.chat = _Chat(responses)
+
+
+def _groq(responses, **kwargs):
+    llm = GroqLLM(api_key="test-key", **kwargs)
+    llm._client = _Client(responses)
+    return llm
+
+
+def test_groq_uses_plain_openai_client_with_groq_base_url():
+    llm = GroqLLM(api_key="test-key")
+    assert "api.groq.com" in str(llm._client.base_url)
+
+
+def test_groq_structured_selects_fast_model_and_records_tokens():
+    llm = _groq([_Response(VALID_CLASSIFICATION)], model="main-model", fast_model="fast-model")
+    result = llm.generate_structured("classify", "system text", {"body": "hello"},
+                                     Classification, "ignored")
+    assert result.order_id == 1001
+    call = llm._client.chat.completions.calls[0]
+    assert call["model"] == "fast-model"
+    assert call["messages"][0] == {"role": "system", "content": "system text"}
+    assert call["response_format"] == {"type": "json_object"}
+    assert llm.usage[-1].input_tokens == 11
+    assert llm.usage[-1].output_tokens == 7
+
+
+def test_groq_strips_reasoning_before_validation():
+    llm = _groq([_Response(" thinkingwaffle</think>" + VALID_CLASSIFICATION)])
+    result = llm.generate_structured("classify", "s", {}, Classification, "m")
+    assert result.order_id == 1001
+    assert len(llm._client.chat.completions.calls) == 1
+
+
+def test_groq_structured_retries_once_on_invalid_json():
+    llm = _groq([_Response("not json"), _Response(VALID_CLASSIFICATION)])
+    result = llm.generate_structured("classify", "s", {}, Classification, "m")
+    assert result.order_id == 1001
+    assert len(llm._client.chat.completions.calls) == 2
+
+
+def test_groq_structured_raises_after_two_invalid_outputs():
+    llm = _groq([_Response("nope"), _Response("still nope")])
+    with pytest.raises(StructuredOutputError):
+        llm.generate_structured("classify", "s", {}, Classification, "m")
+
+
+def test_groq_text_strips_reasoning():
+    llm = _groq([_Response(" thinkinginternal plan</think>Here is your reply.")])
+    text = llm.generate_text("reply", "s", {}, "m")
+    assert text == "Here is your reply."
+
+
+class _RateHeaders:
+    def __init__(self, value):
+        self.headers = {"retry-after": value}
+
+
+class _RateErr(Exception):
+    def __init__(self, retry_after):
+        self.response = _RateHeaders(retry_after)
+
+
+class _APIErr(Exception):
+    pass
+
+
+def test_groq_rate_limit_uses_retry_after_then_succeeds(monkeypatch):
+    import agent.llm as llm_mod
+
+    monkeypatch.setattr(llm_mod.openai, "RateLimitError", _RateErr)
+    monkeypatch.setattr(llm_mod.openai, "APIError", _APIErr)
+    slept = []
+    monkeypatch.setattr(llm_mod.time, "sleep", lambda seconds: slept.append(seconds))
+
+    llm = _groq([_RateErr("0"), _Response(VALID_CLASSIFICATION)])
+    llm._max_retries = 1
+    llm._backoff_factor = 0.0
+    result = llm.generate_structured("classify", "s", {}, Classification, "m")
+    assert result.order_id == 1001
+    assert slept == [0.0]
+    assert len(llm._client.chat.completions.calls) == 2
+
+
+def test_groq_api_error_becomes_llm_call_error(monkeypatch):
+    import agent.llm as llm_mod
+
+    monkeypatch.setattr(llm_mod.openai, "RateLimitError", _RateErr)
+    monkeypatch.setattr(llm_mod.openai, "APIError", _APIErr)
+    llm = _groq([_APIErr("boom")])
+    with pytest.raises(LLMCallError):
+        llm.generate_structured("classify", "s", {}, Classification, "m")
+
+
+def test_build_llm_selects_mode(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    monkeypatch.setenv("LLM_PROVIDER", "groq")
+    assert isinstance(build_llm("fake"), FakeLLM)
+    assert isinstance(build_llm("replay"), ReplayLLM)
+    assert isinstance(build_llm("record"), RecordingLLM)
+    assert isinstance(build_llm("live"), FallbackLLM)
+    monkeypatch.setenv("LLM_MODE", "fake")
+    assert isinstance(build_llm(), FakeLLM)
+
+
+def test_build_llm_requires_known_mode():
+    with pytest.raises(ValueError):
+        build_llm("bogus")
+
+
+def test_build_llm_without_key_falls_back_to_fake(monkeypatch):
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.setenv("LLM_PROVIDER", "groq")
+    assert isinstance(build_llm("live"), FakeLLM)
+
+
+class _BoomLLM:
+    def __init__(self):
+        self.usage = []
+        self.calls = []
+
+    def generate_structured(self, *args, **kwargs):
+        raise LLMCallError("boom")
+
+    def generate_text(self, *args, **kwargs):
+        raise LLMCallError("boom")
+
+
+class _OkLLM:
+    def __init__(self):
+        self.usage = []
+        self.calls = []
+
+    def generate_structured(self, *args, **kwargs):
+        return Classification(intents=["refund"], order_id=7)
+
+    def generate_text(self, *args, **kwargs):
+        return "ok"
+
+
+def test_fallback_tries_in_order():
+    llm = FallbackLLM([_BoomLLM(), _OkLLM()])
+    assert llm.generate_structured("decide", "s", {}, Classification, "m").order_id == 7
+
+
+def test_fallback_raises_when_all_fail():
+    with pytest.raises(LLMCallError):
+        FallbackLLM([_BoomLLM(), _BoomLLM()]).generate_structured(
+            "decide", "s", {}, Classification, "m")
+
+
+def test_replay_llm_reads_cache_and_misses_raise():
+    llm_cache._replay_cache.clear()
+    llm_cache.set_mode("record")
+    llm_cache.record(
+        "classify",
+        [{"body": "hi"}],
+        Classification,
+        {"__structured__": {"intents": ["refund"], "order_id": 5,
+                            "sentiment": "x", "urgency": "low"}},
+    )
+    llm_cache.set_mode("replay")
+    try:
+        result = ReplayLLM().generate_structured("classify", "", {"body": "hi"},
+                                                 Classification, "m")
+        assert result.order_id == 5
+        with pytest.raises(CacheMissError):
+            ReplayLLM().generate_structured("classify", "", {"body": "different"},
+                                            Classification, "m")
+    finally:
+        llm_cache.set_mode("live")

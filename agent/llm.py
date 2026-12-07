@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import time
 from collections import defaultdict, deque
 from dataclasses import dataclass
@@ -13,6 +14,11 @@ from typing import Any, Protocol, TypeVar
 
 from dotenv import load_dotenv
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+try:
+    import openai
+except ImportError:  # pragma: no cover - openai is an optional dependency
+    openai = None  # type: ignore[assignment]
 
 from agent.schemas import Resolution
 from agent.state import Classification, NormalizedTicket
@@ -247,16 +253,27 @@ class FakeLLM:
         return response
 
 
+_REASONING_BLOCK = re.compile(
+    r"(?is)(?:<think(?:ing)?>.*?</think(?:ing)>|^\s*(?:thinking|reasoning|analysis).*?</think>)\s*"
+)
+_MAX_TOKENS_BY_TASK = {"classify": 150, "decide": 400, "reply": 500}
+
+
+def _strip_reasoning(text: str) -> str:
+    """Drop model reasoning traces (gpt-oss `` reasoning...``) before validation."""
+    return _REASONING_BLOCK.sub("", text or "").strip()
+
+
 class GroqLLM:
     """OpenAI-compatible Groq provider with 429 backoff support."""
 
-    def __init__(self, api_key: str | None = None, model: str | None = None) -> None:
-        try:
-            import openai
-        except ImportError as error:
-            raise LLMCallError("Install openai to use Groq provider.") from error
+    def __init__(self, api_key: str | None = None, model: str | None = None,
+                 fast_model: str | None = None) -> None:
+        if openai is None:
+            raise LLMCallError("Install openai to use Groq provider.")
         self._api_key = api_key or os.getenv("GROQ_API_KEY")
-        self._model = model or os.getenv("GROQ_MODEL", "mixtral-8x7b-32768")
+        self._model = model or os.getenv("GROQ_MODEL_MAIN") or os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+        self._fast_model = fast_model or os.getenv("GROQ_MODEL_FAST") or self._model
         self._timeout = float(os.getenv("LLM_REQUEST_TIMEOUT_SECONDS", "20"))
         self._max_retries = int(os.getenv("LLM_MAX_RETRIES", "5"))
         self._backoff_factor = float(os.getenv("LLM_BACKOFF_FACTOR", "2"))
@@ -269,19 +286,47 @@ class GroqLLM:
         self.usage: list[LLMUsage] = []
         self._usage_lock = Lock()
 
+    def list_models(self) -> list[str]:
+        """Return the model IDs available to this API key."""
+        return [model.id for model in self._client.models.list().data]
+
+    def _select_model(self, task: str) -> str:
+        """Cheap classification runs on FAST; everything else on MAIN."""
+        return self._fast_model if task == "classify" else self._model
+
+    @staticmethod
+    def _retry_after_seconds(error: Any) -> float | None:
+        response = getattr(error, "response", None)
+        headers = getattr(response, "headers", None) or {}
+        value = headers.get("retry-after") or headers.get("Retry-After")
+        if value is None:
+            return None
+        try:
+            return max(0.0, float(value))
+        except (TypeError, ValueError):
+            return None
+
     def _call_with_backoff(self, func, task: str, **kwargs: Any) -> Any:
-        """Call the LLM with exponential backoff for 429 errors."""
+        """Call the LLM, honoring Retry-After on 429 then exponential backoff."""
         retries = 0
         while retries <= self._max_retries:
             try:
-                started = time.perf_counter()
-                result = func(**kwargs)
-                latency = int((time.perf_counter() - started) * 1000)
-                self._record_usage(task, kwargs.get("model", self._model), latency=latency)
-                return result
+                response = func(**kwargs)
+                headers = getattr(response, "_headers", {}) or {}
+                remaining = headers.get("x-ratelimit-remaining-requests")
+                remaining_tokens = headers.get("x-ratelimit-remaining-tokens")
+                reset_requests = headers.get("x-ratelimit-reset-requests")
+                reset_tokens = headers.get("x-ratelimit-reset-tokens")
+                logger.info(
+                    "groq_rate_limit task=%s remaining_requests=%s remaining_tokens=%s "
+                    "reset_requests=%s reset_tokens=%s",
+                    task, remaining, remaining_tokens, reset_requests, reset_tokens,
+                )
+                return response
             except openai.RateLimitError as error:
                 if retries < self._max_retries:
-                    wait_time = self._backoff_factor ** retries
+                    header_wait = self._retry_after_seconds(error)
+                    wait_time = header_wait if header_wait is not None else self._backoff_factor ** retries
                     logger.warning(
                         "groq rate limit hit for %s, waiting %ss, retry %d/%d",
                         task, wait_time, retries + 1, self._max_retries + 1,
@@ -293,45 +338,224 @@ class GroqLLM:
             except openai.APIError as error:
                 raise LLMCallError(f"Groq API error for {task}") from error
 
+    @staticmethod
+    def _messages(system_prompt: str, payload: dict[str, Any]) -> list[dict[str, str]]:
+        return [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": json.dumps(payload, default=str)},
+        ]
+
     def generate_structured(
         self, task: str, system_prompt: str, payload: dict[str, Any],
         schema: type[ModelT], model: str,
     ) -> ModelT:
         self.calls.append({"task": task, "system_prompt": system_prompt, "payload": payload, "model": model})
-        return self._call_with_backoff(
-            self._client.chat.completions.create,
-            task,
-            model=self._model,
-            messages=[{"role": "user", "content": json.dumps(payload, default=str)}],
-            response_format={"type": "json_object"},
-        )
-        result = schema.model_validate(response.choices[0].message.content)
-        self._record_usage(task, model, latency_ms=int((time.perf_counter() - started) * 1000))
-        return result
+        selected = self._select_model(task)
+        messages = self._messages(system_prompt, payload)
+        validation_error: Exception | None = None
+        for _attempt in range(2):
+            started = time.perf_counter()
+            response = self._call_with_backoff(
+                self._client.chat.completions.create,
+                task,
+                model=selected,
+                messages=messages,
+                response_format={"type": "json_object"},
+                temperature=0,
+                max_tokens=_MAX_TOKENS_BY_TASK.get(task, 1200),
+            )
+            latency = int((time.perf_counter() - started) * 1000)
+            self._record_usage(task, selected, response=response, latency_ms=latency)
+            content = _strip_reasoning(response.choices[0].message.content or "")
+            try:
+                return schema.model_validate(json.loads(content))
+            except (json.JSONDecodeError, ValidationError) as error:
+                validation_error = error
+                messages = messages + [
+                    {"role": "assistant", "content": content},
+                    {"role": "user", "content": (
+                        f"Previous output was invalid: {error}. "
+                        "Reply with only valid JSON matching the required schema."
+                    )},
+                ]
+        raise StructuredOutputError(f"Invalid structured output for task {task}") from validation_error
 
     def generate_text(
         self, task: str, system_prompt: str, payload: dict[str, Any], model: str,
     ) -> str:
         self.calls.append({"task": task, "system_prompt": system_prompt, "payload": payload, "model": model})
+        selected = self._select_model(task)
+        started = time.perf_counter()
         response = self._call_with_backoff(
             self._client.chat.completions.create,
             task,
-            model=self._model,
-            messages=[{"role": "user", "content": json.dumps(payload, default=str)}],
+            model=selected,
+            messages=self._messages(system_prompt, payload),
+            temperature=0,
+            max_tokens=_MAX_TOKENS_BY_TASK.get(task, 1200),
         )
-        text = response.choices[0].message.content.strip()
-        self._record_usage(task, model, latency_ms=int((time.perf_counter() - started) * 1000))
-        return text.strip()
+        latency = int((time.perf_counter() - started) * 1000)
+        self._record_usage(task, selected, response=response, latency_ms=latency)
+        text = _strip_reasoning(response.choices[0].message.content or "")
+        if not text:
+            raise LLMCallError(f"Groq returned an empty response for {task}")
+        return text
 
-    def _record_usage(self, task: str, model: str, latency_ms: int | None = None) -> None:
-        started_at = time.perf_counter()
-        usage = LLMUsage(task=task, model=model, input_tokens=0, output_tokens=0, latency_ms=latency_ms)
+    def _record_usage(self, task: str, model: str, response: Any = None,
+                      latency_ms: int | None = None) -> None:
+        input_tokens = output_tokens = 0
+        usage = getattr(response, "usage", None)
+        if usage is not None:
+            input_tokens = int(getattr(usage, "prompt_tokens", 0) or 0)
+            output_tokens = int(getattr(usage, "completion_tokens", 0) or 0)
+        entry = LLMUsage(task=task, model=model, input_tokens=input_tokens,
+                         output_tokens=output_tokens, latency_ms=latency_ms or 0)
         with self._usage_lock:
-            self.usage.append(usage)
+            self.usage.append(entry)
         logger.info(
-            "groq_call task=%s model=%s latency_ms=%d",
-            task, model, latency_ms,
+            "groq_call task=%s model=%s requested_tokens=%d input_tokens=%d output_tokens=%d "
+            "latency_ms=%d",
+            task, model, _MAX_TOKENS_BY_TASK.get(task, 1200), input_tokens, output_tokens, latency_ms or 0,
         )
+
+
+class CacheMissError(RuntimeError):
+    """Replay mode had no recorded response for this call."""
+
+
+class ReplayLLM:
+    """Serve LLM responses from the record/replay cache without any network."""
+
+    def __init__(self) -> None:
+        from agent import llm_cache
+        self._cache = llm_cache
+        self.usage: list[LLMUsage] = []
+        self.calls: list[dict[str, Any]] = []
+
+    def generate_structured(
+        self, task: str, system_prompt: str, payload: dict[str, Any],
+        schema: type[ModelT], model: str,
+    ) -> ModelT:
+        self.calls.append({"task": task, "payload": payload, "model": model})
+        entry = self._cache.get(task, [payload], schema)
+        if entry is None:
+            raise CacheMissError(f"No recorded response for task {task}")
+        data = entry.get("__structured__", entry) if isinstance(entry, dict) else entry
+        result = schema.model_validate(data)
+        self.usage.append(LLMUsage(task, model, 0, 0, 0))
+        return result
+
+    def generate_text(
+        self, task: str, system_prompt: str, payload: dict[str, Any], model: str,
+    ) -> str:
+        self.calls.append({"task": task, "payload": payload, "model": model})
+        entry = self._cache.get(task, [payload], "text")
+        if not isinstance(entry, dict) or "__text__" not in entry:
+            raise CacheMissError(f"No recorded text response for task {task}")
+        self.usage.append(LLMUsage(task, model, 0, 0, 0))
+        return str(entry["__text__"])
+
+
+class RecordingLLM:
+    """Delegate to a live provider and persist successful responses for replay."""
+
+    def __init__(self, base: LLM) -> None:
+        from agent import llm_cache
+        self._cache = llm_cache
+        self._base = base
+        self.usage = base.usage
+        self.calls = getattr(base, "calls", [])
+
+    def generate_structured(
+        self, task: str, system_prompt: str, payload: dict[str, Any],
+        schema: type[ModelT], model: str,
+    ) -> ModelT:
+        result = self._base.generate_structured(task, system_prompt, payload, schema, model)
+        self._cache.record(task, [payload], schema, {"__structured__": result.model_dump(mode="json")})
+        return result
+
+    def generate_text(
+        self, task: str, system_prompt: str, payload: dict[str, Any], model: str,
+    ) -> str:
+        text = self._base.generate_text(task, system_prompt, payload, model)
+        self._cache.record(task, [payload], "text", {"__text__": text})
+        return text
+
+
+class FallbackLLM:
+    """Try providers in order (MAIN -> FAST -> replay); raise if all fail."""
+
+    def __init__(self, providers: list[LLM]) -> None:
+        if not providers:
+            raise ValueError("FallbackLLM requires at least one provider")
+        self._providers = providers
+        self.usage: list[LLMUsage] = []
+        self.calls: list[dict[str, Any]] = []
+
+    def _invoke(self, method: str, *args: Any, **kwargs: Any) -> Any:
+        errors: list[Exception] = []
+        for provider in self._providers:
+            before = len(getattr(provider, "usage", []))
+            try:
+                result = getattr(provider, method)(*args, **kwargs)
+            except Exception as error:  # noqa: BLE001 - try the next provider
+                errors.append(error)
+                continue
+            self.usage.extend(getattr(provider, "usage", [])[before:])
+            self.calls.extend(getattr(provider, "calls", []))
+            return result
+        raise LLMCallError(
+            "All LLM providers failed: " + "; ".join(f"{type(e).__name__}: {e}" for e in errors)
+        ) from errors[-1]
+
+    def generate_structured(
+        self, task: str, system_prompt: str, payload: dict[str, Any],
+        schema: type[ModelT], model: str,
+    ) -> ModelT:
+        return self._invoke("generate_structured", task, system_prompt, payload, schema, model)
+
+    def generate_text(
+        self, task: str, system_prompt: str, payload: dict[str, Any], model: str,
+    ) -> str:
+        return self._invoke("generate_text", task, system_prompt, payload, model)
+
+
+def build_llm(mode: str | None = None) -> LLM:
+    """Build the configured provider for LLM_MODE: fake|replay|record|live.
+
+    live/record use LLM_PROVIDER (groq|anthropic). live tries MAIN -> FAST ->
+    replay cache and finally raises so the graph routes to human escalation.
+    """
+    mode = (mode or os.getenv("LLM_MODE", "live")).lower()
+    if mode not in {"fake", "replay", "record", "live"}:
+        raise ValueError(f"Invalid LLM_MODE: {mode}")
+    if mode == "fake":
+        return FakeLLM()
+    if mode == "replay":
+        return ReplayLLM()
+
+    provider = os.getenv("LLM_PROVIDER", "groq").lower()
+
+    def make(model: str | None = None, fast_model: str | None = None) -> LLM | None:
+        if provider == "anthropic":
+            return AnthropicLLM() if os.getenv("ANTHROPIC_API_KEY") else None
+        if provider != "groq":
+            raise ValueError(f"Unknown LLM_PROVIDER: {provider}")
+        return GroqLLM(model=model, fast_model=fast_model) if os.getenv("GROQ_API_KEY") else None
+
+    primary = make()
+    if primary is None:
+        logger.warning("LLM_MODE=%s but no %s API key; falling back to FakeLLM", mode, provider)
+        return FakeLLM()
+    if mode == "record":
+        return RecordingLLM(primary)
+    fast_model = os.getenv("GROQ_MODEL_FAST")
+    secondary = make(fast_model, fast_model) if fast_model else None
+    chain: list[LLM] = [primary]
+    if secondary is not None and secondary is not primary:
+        chain.append(secondary)
+    chain.append(ReplayLLM())
+    return FallbackLLM(chain)
 
 
 def classify_ticket(llm: LLM, ticket: NormalizedTicket, settings: ModelSettings) -> Classification:
