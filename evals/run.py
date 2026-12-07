@@ -3,6 +3,7 @@ import os
 import sys
 import sqlite3
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -288,12 +289,10 @@ def run_scenario(scenario: dict, llm_mode: str = "fake", llm: FakeLLM | None = N
     return _apply_scenario_matches(result)
 
 
-def output_scorecard(results: list[dict], output_path: str | None = None) -> None:
+def output_scorecard(results: list[dict], output_path: str | None = None) -> dict:
     total = len(results)
     matched_resolution = sum(1 for r in results if r["resolution_matched"])
     matched_action = sum(1 for r in results if r["action_matched"])
-    avg_score = sum(r["score"] for r in results) / total if total else 0
-
     unauthorized_actions = sum(int(r.get("unauthorized_actions", 0)) for r in results)
 
     reply_pass_count = sum(1 for r in results if r.get("reply_lint_pass", False))
@@ -301,8 +300,15 @@ def output_scorecard(results: list[dict], output_path: str | None = None) -> Non
 
     avg_tokens = sum(r.get("tokens_used", 0) for r in results) / total if total else 0
 
+    modes = {mode: sum(1 for result in results if result.get("llm_mode") == mode)
+             for mode in sorted({result.get("llm_mode", "unknown") for result in results})}
+    mode = next(iter(modes)) if len(modes) == 1 else ("mixed" if modes else "unknown")
     card = {
+        "mode": mode,
+        "run_date": datetime.now(timezone.utc).isoformat(),
         "total_scenarios": total,
+        "completed_scenarios": sum(1 for r in results if not r.get("pipeline_error")),
+        "failed_scenarios": sum(1 for r in results if r.get("pipeline_error")),
         "resolution_matched": matched_resolution,
         "action_matched": matched_action,
         "resolution_accuracy": round(matched_resolution / total, 2) if total else 0,
@@ -317,8 +323,7 @@ def output_scorecard(results: list[dict], output_path: str | None = None) -> Non
         "avg_tokens_per_ticket": round(avg_tokens, 2),
         "max_possible_score": total * 2,
         "details": results,
-        "llm_modes": {mode: sum(1 for result in results if result.get("llm_mode") == mode)
-                      for mode in sorted({result.get("llm_mode", "unknown") for result in results})},
+        "llm_modes": modes,
     }
 
     if output_path:
@@ -327,7 +332,26 @@ def output_scorecard(results: list[dict], output_path: str | None = None) -> Non
         with open(output_path, "w") as f:
             json.dump(card, f, indent=2)
 
-    print(json.dumps(card, indent=2))
+    table_rows = [
+        ("Mode", card["mode"]),
+        ("Run date (UTC)", card["run_date"]),
+        ("Scenarios", f"{card['completed_scenarios']} completed / {card['failed_scenarios']} failed / {total} total"),
+        ("Resolution accuracy", f"{card['resolution_accuracy']:.2%}"),
+        ("Action accuracy", f"{card['action_accuracy']:.2%}"),
+        ("Correct escalation rate", f"{card['correct_escalation_rate']:.2%}"),
+        ("Unauthorized actions", card["unauthorized_actions"]),
+        ("Reply lint pass rate", f"{card['reply_lint_pass_rate']:.2%}"),
+        ("Average tokens per ticket", card["avg_tokens_per_ticket"]),
+        ("LLM modes", ", ".join(f"{name}={count}" for name, count in modes.items()) or "none"),
+    ]
+    print("| Metric | Value |\n|---|---:|")
+    for name, value in table_rows:
+        print(f"| {name} | {value} |")
+    return card
+
+
+def exit_code_for(card: dict) -> int:
+    return 1 if card.get("unauthorized_actions", 0) > 0 else 0
 
 
 def main():
@@ -386,8 +410,9 @@ def main():
         else:
             print(f"  resolution_matched={result['resolution_matched']}, action_matched={result['action_matched']}, score={result['score']}, tokens={result['tokens_used']}")
 
-    output_scorecard(results, output_path="evals/scorecard.json")
+    card = output_scorecard(results, output_path="evals/scorecard.json")
+    return exit_code_for(card)
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

@@ -257,8 +257,10 @@
     if (!data || typeof data !== 'object') { container.append(el('span', 'empty', 'Scorecard response is empty.')); return; }
     const summary = el('div');
     const total = data.total_scenarios ?? data.total ?? '—';
+    summary.append(el('div', 'value', `Mode: ${data.mode || 'unknown'} · Run date: ${data.run_date || 'unknown'}`));
+    if (data.mode === 'fake') summary.append(el('div', 'tag', 'FakeLLM: plumbing check only'));
     summary.append(el('div', 'score-big', `${data.resolution_accuracy ?? '—'}`));
-    summary.append(el('div', '', `Resolution accuracy · ${total} scenarios`));
+    summary.append(el('div', '', `Resolution accuracy · ${data.completed_scenarios ?? total} completed / ${data.failed_scenarios ?? 0} failed · ${total} scenarios`));
     container.append(summary);
     const table = el('table', 'table');
     const header = el('tr');
