@@ -1,7 +1,6 @@
 """HTTP API for running and inspecting the ticket agent."""
 import asyncio
 import os
-import threading
 from pathlib import Path
 from typing import Any
 
@@ -32,8 +31,14 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
     app.state.runtime = runtime or GraphRuntime(
         str(db_path), api_base_url=os.getenv("MOCK_API_BASE_URL", "http://127.0.0.1:8000"),
     )
-    app.state.ticket_lock = threading.Lock()
+    app.state.ticket_lock = asyncio.Lock()
     app.state.completed = {}
+    async def fetch_ticket(ticket_id: int):
+        async with httpx.AsyncClient(timeout=5) as client:
+            return await client.get(
+                f"{os.getenv('MOCK_API_BASE_URL', 'http://127.0.0.1:8000')}/gorgias/tickets/{ticket_id}"
+            )
+    app.state.fetch_ticket = fetch_ticket
 
     @app.middleware("http")
     async def body_limit(request: Request, call_next):
@@ -58,14 +63,11 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
     async def process_ticket(payload: ProcessRequest):
         ticket = payload.model_dump()
         ticket_id = payload.id
-        with app.state.ticket_lock:
+        async with app.state.ticket_lock:
             if ticket_id in app.state.completed:
                 return app.state.completed[ticket_id]
             try:
-                async with httpx.AsyncClient(timeout=5) as client:
-                    response = await client.get(
-                        f"{os.getenv('MOCK_API_BASE_URL', 'http://127.0.0.1:8000')}/gorgias/tickets/{ticket_id}"
-                    )
+                response = await app.state.fetch_ticket(ticket_id)
                 if response.status_code == 200:
                     ticket = response.json()
                     ticket.update(payload.model_dump(exclude={"id"}))
@@ -101,8 +103,8 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
         if not entries:
             raise HTTPException(404, "Ticket trace not found.")
         state = app.state.completed.get(ticket_id, {})
-        rules = state.get("policy_result", {}).get("rule_ids", [])
-        decision = state.get("decision", {}).get("resolution")
+        rules = (state.get("policy_result") or {}).get("rule_ids", [])
+        decision = (state.get("decision") or {}).get("resolution")
         return {"ticket_id": ticket_id, "nodes": [
             {"node": entry.node, "input_summary": entry.input_summary,
              "output_summary": entry.output_summary, "model": None, "tokens": 0,
@@ -122,11 +124,18 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
             record = store.get(approval_id)
             if record.status != "pending":
                 raise ApprovalConflict(f"Approval is already {record.status}.")
-            store.decide(approval_id, "approved" if approved else "rejected", "api")
+            decided = store.decide(approval_id, "approved" if approved else "rejected", "api")
             if approved:
-                result = await run_in_threadpool(app.state.runtime.resume_approval, record.ticket_id, {"approved": True})
+                result = await run_in_threadpool(app.state.runtime.resume_approval, record.ticket_id, {
+                    "status": "approved", "approver": "api", "timestamp": decided.updated_at.isoformat(),
+                })
                 if result.approval.status == "invalidated":
+                    store.invalidate(approval_id, "Approval invalidated after re-validation.")
                     return JSONResponse({"detail": "Approval invalidated after re-validation."}, status_code=409)
+            else:
+                await run_in_threadpool(app.state.runtime.resume_approval, record.ticket_id, {
+                    "status": "rejected", "approver": "api", "timestamp": decided.updated_at.isoformat(),
+                })
             return store.get(approval_id).model_dump(mode="json")
         except ApprovalNotFound:
             raise HTTPException(404, "Approval not found.") from None
