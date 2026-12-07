@@ -32,8 +32,31 @@
   const runButton = $('#runBtn');
   const errorBanner = $('#errorBanner');
   const pipeline = $('#pipeline');
-  const nodes = ['ingest', 'classify', 'identity_check_initial', 'investigate', 'identity_check',
-    'policy', 'decide', 'guardrail', 'act', 'reply', 'audit'];
+  const nodes = ['ingest', 'classify', 'identity', 'investigate', 'policy', 'decide',
+    'guardrail', 'approval', 'act', 'reply', 'audit', 'error'];
+
+  function pipelineNode(name) {
+    if (name.startsWith('identity_check')) return 'identity';
+    if (name.startsWith('approval') || name === 'await_approval') return 'approval';
+    if (name.endsWith(':error') || name === 'pipeline:error') return 'error';
+    return name;
+  }
+
+  function mergeNodeEntries(entries) {
+    return entries.reduce((merged, entry) => ({
+      ...merged,
+      node: pipelineNode(entry.node),
+      input_summary: [merged.input_summary, entry.input_summary].filter(Boolean).join(' → '),
+      output_summary: [merged.output_summary, entry.output_summary].filter(Boolean).join(' → '),
+      model: [...new Set([...(merged.model || '').split(',').filter(Boolean),
+        ...(entry.model || '').split(',').filter(Boolean)])].join(', ') || null,
+      tokens: (merged.tokens || 0) + (entry.tokens || 0),
+      latency_ms: (merged.latency_ms || 0) + (entry.latency_ms || 0),
+      branch_taken: entry.branch_taken || merged.branch_taken,
+      rule_fired: [...new Set([...(merged.rule_fired || []), ...(entry.rule_fired || [])])],
+      error: entry.error || merged.error,
+    }), {});
+  }
 
   async function loadStatus() {
     try {
@@ -100,11 +123,15 @@
   function renderPipeline(entries) {
     pipeline.replaceChildren();
     const audit = entries || [];
-    const ordered = [...audit].sort((a, b) => {
-      const ai = nodes.indexOf(a.node.replace(/:error$/, ''));
-      const bi = nodes.indexOf(b.node.replace(/:error$/, ''));
-      return (ai < 0 ? 999 : ai) - (bi < 0 ? 999 : bi);
+    const grouped = new Map();
+    audit.forEach((entry) => {
+      const key = pipelineNode(entry.node);
+      if (!grouped.has(key)) grouped.set(key, []);
+      grouped.get(key).push(entry);
     });
+    const ordered = [...grouped.entries()]
+      .sort(([a], [b]) => nodes.indexOf(a) - nodes.indexOf(b))
+      .map(([, entries]) => mergeNodeEntries(entries));
     if (!ordered.length) {
       pipeline.append(el('div', 'empty', 'This run returned no node trace.'));
       $('#pipelineCount').textContent = 'No trace entries';
@@ -115,7 +142,8 @@
       const head = el('div', 'node-head');
       head.append(el('span', 'node-index', String(index + 1)));
       head.append(el('span', 'node-name', entry.node));
-      head.append(el('span', `node-state ${entry.error ? 'error' : 'done'}`, entry.error ? 'error' : 'complete'));
+      const failed = Boolean(entry.error) || entry.node === 'error';
+      head.append(el('span', `node-state ${failed ? 'error' : 'done'}`, failed ? 'error' : 'complete'));
       head.append(el('span', 'metric', entry.latency_ms == null ? '— ms' : `${entry.latency_ms} ms`));
       head.append(el('span', 'metric', entry.model || 'code'));
       head.append(el('span', 'metric', `${entry.tokens || 0} tok`));
