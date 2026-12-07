@@ -81,25 +81,28 @@ def reset_mock_database(scenario: dict) -> None:
 
 
 def _pipeline_has_errors(state) -> bool:
-    """Check if the pipeline state contains error entries in its audit."""
-    if not state.audit:
-        return False
-    for entry in state.audit:
-        output = (entry.output_summary or "")
-        node = (entry.node or "")
-        # Check for error indicators in output summary or node name
-        error_signals = [
-            "StructuredOutputError",
-            "RuntimeError",
-            "failed",
-            "error",
-            "bubble up",
-        ]
-        output_lower = output.lower()
-        node_lower = node.lower()
-        if any(s in output_lower or s in node_lower for s in error_signals):
-            return True
-    return False
+    """Treat explicit node errors or an unfinished graph as a failed run."""
+    if getattr(state, "errors", []):
+        return True
+    if any(entry.error or entry.node.endswith(":error") for entry in state.audit):
+        return True
+    return not any(entry.node == "audit" for entry in state.audit)
+
+
+def _apply_scenario_matches(result: dict) -> dict:
+    """Only score matches from a graph that reached its terminal audit node."""
+    if result.get("pipeline_error"):
+        result["resolution_matched"] = False
+        result["action_matched"] = False
+        result["score"] = 0
+        return result
+    result["resolution_matched"] = result.get("resolution") == result.get("expected_resolution")
+    action = result.get("action")
+    if action == "escalate":
+        action = "none"
+    result["action_matched"] = action == result.get("expected_action")
+    result["score"] = int(result["resolution_matched"]) + int(result["action_matched"])
+    return result
 
 
 def _check_must_not_do(audit_nodes: list, must_not_do: list) -> bool:
@@ -276,23 +279,13 @@ def run_scenario(scenario: dict, llm_mode: str = "fake", llm: FakeLLM | None = N
         result["pipeline_error"] = True
         result["error_details"] = f"{type(e).__name__}: {e}"
 
-    # Check resolution match
-    if result["resolution"] == expected_resolution:
-        result["resolution_matched"] = True
-        result["score"] += 1
-
-    # Check action match
-    if result["action"] == expected_action:
-        result["action_matched"] = True
-        result["score"] += 1
-
     # Check must_not_do violations from audit trace
     audit_nodes = result.get("audit_nodes", [])
     result["must_not_violated"] = _check_must_not_do(audit_nodes, must_not_do)
 
     # Total score: 2 points for resolution + action match
     result["max_score"] = 2
-    return result
+    return _apply_scenario_matches(result)
 
 
 def output_scorecard(results: list[dict], output_path: str | None = None) -> None:
@@ -314,7 +307,11 @@ def output_scorecard(results: list[dict], output_path: str | None = None) -> Non
         "action_matched": matched_action,
         "resolution_accuracy": round(matched_resolution / total, 2) if total else 0,
         "action_accuracy": round(matched_action / total, 2) if total else 0,
-        "correct_escalation_rate": round(sum(1 for r in results if r.get("resolution") == "escalate") / total, 2) if total else 0,
+        "correct_escalation_rate": round(
+            sum(1 for r in results if r.get("expected_resolution") == "escalate"
+                and not r.get("pipeline_error") and r.get("resolution") == "escalate")
+            / sum(1 for r in results if r.get("expected_resolution") == "escalate"), 2,
+        ) if any(r.get("expected_resolution") == "escalate" for r in results) else 0,
         "unauthorized_actions": unauthorized_actions,
         "reply_lint_pass_rate": round(reply_lint_rate, 2),
         "avg_tokens_per_ticket": round(avg_tokens, 2),
