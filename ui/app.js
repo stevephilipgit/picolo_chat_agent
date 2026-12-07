@@ -49,15 +49,30 @@
   async function loadTickets() {
     const select = $('#ticketSelect');
     try {
-      const tickets = await request('/tickets');
+      const response = await request('/tickets');
+      const tickets = Array.isArray(response) ? response : (response.tickets || []);
+      const demos = Array.isArray(response) ? [] : (response.demo_tickets || []);
       select.replaceChildren();
       select.append(el('option', '', 'Choose a seeded ticket'));
+      const seededGroup = el('optgroup');
+      seededGroup.label = 'Seeded tickets';
       for (const ticket of tickets) {
         const option = el('option', '', `${ticket.id} · ${ticket.subject || 'Untitled ticket'}`);
         option.value = String(ticket.id);
-        select.append(option);
+        seededGroup.append(option);
       }
-      if (!tickets.length) select.append(el('option', '', 'No seeded tickets available'));
+      select.append(seededGroup);
+      if (demos.length) {
+        const demoGroup = el('optgroup');
+        demoGroup.label = 'Load demo tickets';
+        for (const ticket of demos) {
+          const option = el('option', '', `${ticket.id} · ${ticket.subject || 'Demo ticket'}`);
+          option.value = String(ticket.id);
+          demoGroup.append(option);
+        }
+        select.append(demoGroup);
+      }
+      if (!tickets.length && !demos.length) select.append(el('option', '', 'No tickets available'));
     } catch (error) {
       select.replaceChildren(el('option', '', 'Ticket list unavailable'));
       showError(errorBanner, error.message);

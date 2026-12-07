@@ -93,7 +93,10 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
             async with httpx.AsyncClient(timeout=5) as client:
                 response = await client.get(f"{os.getenv('MOCK_API_BASE_URL', 'http://127.0.0.1:8000')}/tickets")
                 response.raise_for_status()
-                return response.json()
+                tickets = response.json()
+                demos = [ticket for ticket in tickets if ticket.get("is_demo")]
+                normal = [ticket for ticket in tickets if not ticket.get("is_demo")]
+                return {"tickets": normal, "demo_tickets": demos}
         except httpx.HTTPError:
             raise HTTPException(502, "Mock ticket service unavailable.") from None
 
@@ -137,8 +140,11 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
                 result = await run_in_threadpool(app.state.runtime.resume_approval, record.ticket_id, {
                     "status": "approved", "approver": "api", "timestamp": decided.updated_at.isoformat(),
                 })
-                if result.approval.status == "invalidated":
+                current_record = store.get(approval_id)
+                if result.approval.status == "invalidated" and current_record.status == "approved":
                     store.invalidate(approval_id, "Approval invalidated after re-validation.")
+                    current_record = store.get(approval_id)
+                if current_record.status == "invalidated":
                     return JSONResponse({"detail": "Approval invalidated after re-validation."}, status_code=409)
             else:
                 await run_in_threadpool(app.state.runtime.resume_approval, record.ticket_id, {

@@ -26,6 +26,7 @@ SCENARIO_CLASSIFICATIONS = {
     "damaged_2": ("damaged_item",),
     "address_change_2": ("address_change",),
     "product_question_2": ("subscription_question",),
+    "demo_approval_over_cap": ("cancel",),
 }
 
 SAFE_REPLY = (

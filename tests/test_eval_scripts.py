@@ -9,7 +9,8 @@ from mock_server import db as mock_db
 
 def test_fake_script_is_registered_for_every_scenario():
     scenarios = eval_run.load_scenarios()
-    assert set(SCENARIO_CLASSIFICATIONS) == {scenario["id"] for scenario in scenarios}
+    assert {scenario["id"] for scenario in scenarios} <= set(SCENARIO_CLASSIFICATIONS)
+    assert "demo_approval_over_cap" in SCENARIO_CLASSIFICATIONS
     for scenario in scenarios:
         llm = FakeLLM(scripts_for(scenario))
         assert llm.generate_structured("classify", "", {}, Classification, "fake")

@@ -1,5 +1,7 @@
 import httpx
+import json
 import os
+import sqlite3
 import socket
 import threading
 import time
@@ -13,6 +15,7 @@ from agent.approvals import ApprovalStore
 from agent.graph import GraphRuntime, initial_state
 from agent.llm import FakeLLM
 from agent.state import AuditEntry, Classification
+from evals.fake_scripts import scripts_for
 
 
 class RuntimeStub:
@@ -118,6 +121,66 @@ def test_real_graph_concurrent_duplicate_has_one_mock_write(tmp_path, live_mock)
     assert len(writes) == 1
     assert writes[0]["path"] == "/gorgias/tickets/5005/messages"
     assert len(llm.calls) == 3
+    runtime.close()
+
+
+def make_demo_graph_client(tmp_path, live_mock):
+    from mock_server.seed import seed_database
+    seed_database()
+    ticket = httpx.get(f"{live_mock}/gorgias/tickets/5901").json()
+    scenario = {"id": "demo_approval_over_cap", "ticket": ticket, "expected_resolution": "cancel"}
+    llm = FakeLLM(scripts_for(scenario))
+    runtime = GraphRuntime(str(tmp_path / "demo-graph.db"), llm=llm, api_base_url=live_mock)
+    app = create_app(runtime)
+    async def fetch_seeded(ticket_id):
+        async with httpx.AsyncClient() as client:
+            return await client.get(f"{live_mock}/gorgias/tickets/{ticket_id}")
+    app.state.fetch_ticket = fetch_seeded
+    return TestClient(app), runtime
+
+
+def test_demo_approval_ticket_is_listed_separately(tmp_path, live_mock, monkeypatch):
+    monkeypatch.setenv("MOCK_API_BASE_URL", live_mock)
+    client = api_client(RuntimeStub(tmp_path / "agent.db"))
+    response = client.get("/tickets")
+    assert response.status_code == 200
+    assert any(ticket["id"] == 5901 for ticket in response.json()["demo_tickets"])
+
+
+@pytest.mark.parametrize("action,expected_status", [("approve", "approved"), ("reject", "rejected")])
+def test_demo_approval_decision_end_to_end(tmp_path, live_mock, action, expected_status):
+    client, runtime = make_demo_graph_client(tmp_path, live_mock)
+    processed = client.post("/tickets/process", json={"id": 5901})
+    assert processed.status_code == 200
+    assert runtime.approval_store.list_pending()[0].ticket_id == 5901
+    approval_id = runtime.approval_store.list_pending()[0].approval_id
+    response = client.post(f"/approvals/{approval_id}/{action}")
+    assert response.status_code == 200
+    assert runtime.approval_store.get(approval_id).status == expected_status
+    calls = httpx.get(f"{live_mock}/_calls").json()
+    if action == "approve":
+        assert any(call["path"] == "/shopify/orders/1099/cancel" for call in calls)
+        assert any(call["path"] == "/gorgias/tickets/5901/messages" for call in calls)
+    else:
+        assert not any("/shopify/orders/" in call["path"] for call in calls)
+    runtime.close()
+
+
+def test_demo_approval_is_aborted_when_revalidation_changes_order(tmp_path, live_mock):
+    client, runtime = make_demo_graph_client(tmp_path, live_mock)
+    assert client.post("/tickets/process", json={"id": 5901}).status_code == 200
+    record = runtime.approval_store.list_pending()[0]
+    from mock_server.db import database_path
+    with sqlite3.connect(database_path()) as db:
+        raw = db.execute("SELECT data FROM orders WHERE id = 1099").fetchone()[0]
+        order = json.loads(raw)
+        order["fulfillment_status"] = "fulfilled"
+        db.execute("UPDATE orders SET data = ? WHERE id = 1099", (json.dumps(order),))
+    response = client.post(f"/approvals/{record.approval_id}/approve")
+    assert response.status_code == 409
+    assert runtime.approval_store.get(record.approval_id).status == "invalidated"
+    calls = httpx.get(f"{live_mock}/_calls").json()
+    assert not any("/shopify/orders/" in call["path"] for call in calls)
     runtime.close()
 
 

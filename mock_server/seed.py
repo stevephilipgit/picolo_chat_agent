@@ -82,6 +82,27 @@ def seed_database(path: str | None = None) -> None:
                           "created_at": now.isoformat()}],
         }
         db.execute("INSERT INTO tickets VALUES (?, ?, ?)", (5020, 20, json.dumps(sample_two)))
+        # A deterministic over-cap demo request. The scripted FakeLLM selects
+        # cancel; CAN-1 is not auto-approvable, so the graph pauses for a person.
+        demo_order = {
+            "id": 1099, "customer_id": 1, "email": customers[0]["email"],
+            "created_at": now.isoformat(), "total_price_cents": 14500,
+            "currency": "USD", "financial_status": "paid",
+            "fulfillment_status": "unfulfilled", "tracking_number": "MOCK1099",
+            "tracking_status": "label_created",
+        }
+        db.execute("INSERT INTO orders VALUES (?, ?, ?)", (1099, 1, json.dumps(demo_order)))
+        demo_tracking = {"tracking_number": "MOCK1099", "status": "label_created", "events": [
+            {"status": "label_created", "timestamp": now.isoformat()},
+        ]}
+        db.execute("INSERT INTO tracking VALUES (?, ?)", ("MOCK1099", json.dumps(demo_tracking)))
+        demo_ticket = {
+            "id": 5901, "customer_id": 1, "email": customers[0]["email"], "order_id": 1099,
+            "subject": "Demo approval: cancel high-value unfulfilled order",
+            "status": "open", "is_demo": True,
+            "messages": [{"from": "customer", "body": "Please cancel this unfulfilled order."}],
+        }
+        db.execute("INSERT INTO tickets VALUES (?, ?, ?)", (5901, 1, json.dumps(demo_ticket)))
         for ticket_id, customer_id, order_id, email, subject in [
             (5011, 2, 1036, "mismatch@example.com", "Order email mismatch"),
             (5012, 3, None, customers[2]["email"], "Missing order id"),

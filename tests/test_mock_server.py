@@ -17,7 +17,9 @@ def test_shopify_endpoints(client):
     assert client.get("/shopify/customers?email=customer1@example.com").status_code == 200
     assert client.get("/shopify/customers/1").json()["id"] == 1
     assert client.get("/shopify/orders/1001").json()["id"] == 1001
-    assert len(client.get("/shopify/customers/1/orders").json()) == 2
+    orders = client.get("/shopify/customers/1/orders").json()
+    assert len(orders) == 3
+    assert any(order["id"] == 1099 for order in orders)
     assert client.get("/shopify/orders/1001/fulfillments").status_code == 200
     assert client.post("/shopify/orders/1002/replacements").status_code == 200
     assert client.post("/shopify/orders/1001/cancel").status_code == 409

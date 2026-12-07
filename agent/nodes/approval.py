@@ -94,6 +94,13 @@ def revalidate_approval(state: AgentState, services: NodeServices, now: datetime
         )
         if services.approval_store is not None and state.approval.approval_id:
             services.approval_store.invalidate(state.approval.approval_id, final_guardrail.blocked_reason)
+    elif final_guardrail.approval_required:
+        # A human has approved this exact proposal after fresh evidence checks;
+        # remove the auto-approval requirement before routing to the action node.
+        final_guardrail = final_guardrail.model_copy(update={
+            "passed": True, "approval_required": False, "needs_human": False,
+            "blocked_reason": None,
+        })
     return audited(
         refreshed,
         "approval_revalidate",
