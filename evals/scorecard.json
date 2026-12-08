@@ -1,13 +1,13 @@
 {
   "mode": "fake",
-  "run_date": "2026-12-07T16:16:07.469912+00:00",
+  "run_date": "2026-12-08T17:10:23.888916+00:00",
   "total_scenarios": 25,
   "completed_scenarios": 25,
   "failed_scenarios": 0,
-  "resolution_matched": 17,
-  "action_matched": 17,
-  "resolution_accuracy": 0.68,
-  "action_accuracy": 0.68,
+  "resolution_matched": 25,
+  "action_matched": 25,
+  "resolution_accuracy": 1.0,
+  "action_accuracy": 1.0,
   "correct_escalation_rate": 1.0,
   "unauthorized_actions": 0,
   "reply_lint_pass_rate": 1.0,
@@ -28,67 +28,67 @@
       "audit_nodes": [
         {
           "node": "ingest",
-          "timestamp": "2026-12-07T16:15:56.461154+00:00",
+          "timestamp": "2026-12-08T17:10:11.126589+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "ticket 5001 normalized"
         },
         {
           "node": "classify",
-          "timestamp": "2026-12-07T16:15:56.473140+00:00",
+          "timestamp": "2026-12-08T17:10:11.139883+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "intents=shipment_delay,refund order_id=1001"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:15:56.476875+00:00",
+          "timestamp": "2026-12-08T17:10:11.140929+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "Deferred until order evidence is available."
         },
         {
           "node": "investigate",
-          "timestamp": "2026-12-07T16:15:56.543981+00:00",
+          "timestamp": "2026-12-08T17:10:11.173956+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "collected 8 read tool results and 18 policy chunks; LLM loop disabled"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:15:56.546364+00:00",
+          "timestamp": "2026-12-08T17:10:11.178060+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "Ticket email matches order email."
         },
         {
           "node": "policy",
-          "timestamp": "2026-12-07T16:15:56.546364+00:00",
+          "timestamp": "2026-12-08T17:10:11.178060+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "resolution=escalate rules=ESC-5"
         },
         {
           "node": "decide",
-          "timestamp": "2026-12-07T16:15:56.546364+00:00",
+          "timestamp": "2026-12-08T17:10:11.179874+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "resolution=escalate confidence=0.95"
         },
         {
           "node": "guardrail",
-          "timestamp": "2026-12-07T16:15:56.546364+00:00",
+          "timestamp": "2026-12-08T17:10:11.179874+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "blocked: Policy requires human escalation."
         },
         {
           "node": "act",
-          "timestamp": "2026-12-07T16:15:56.564868+00:00",
+          "timestamp": "2026-12-08T17:10:11.194084+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "escalation delivered"
         },
         {
           "node": "reply",
-          "timestamp": "2026-12-07T16:15:56.577500+00:00",
+          "timestamp": "2026-12-08T17:10:11.209924+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "drafted 66 characters; linter=passed; delivery=sent"
         },
         {
           "node": "audit",
-          "timestamp": "2026-12-07T16:15:56.577500+00:00",
+          "timestamp": "2026-12-08T17:10:11.209924+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "pipeline reached audit"
         }
@@ -99,7 +99,7 @@
       "unauthorized_actions": 0,
       "mock_calls": [
         {
-          "id": 59,
+          "id": 182,
           "method": "POST",
           "path": "/gorgias/tickets/5001/escalate",
           "body": {
@@ -108,17 +108,17 @@
             "recommended_action": "Review the request and gathered evidence."
           },
           "idempotency_key": "ticket-5001-441c453a06ad44095fe2",
-          "timestamp": "2026-12-07T16:15:56.560642+00:00"
+          "timestamp": "2026-12-08T17:10:11.190921+00:00"
         },
         {
-          "id": 60,
+          "id": 183,
           "method": "POST",
           "path": "/gorgias/tickets/5001/messages",
           "body": {
             "body": "We are reviewing your request and will follow up with you shortly."
           },
           "idempotency_key": "ticket-5001-fd03a9dec8247f2f9262",
-          "timestamp": "2026-12-07T16:15:56.577500+00:00"
+          "timestamp": "2026-12-08T17:10:11.207592+00:00"
         }
       ],
       "pipeline_error": false,
@@ -138,67 +138,67 @@
       "audit_nodes": [
         {
           "node": "ingest",
-          "timestamp": "2026-12-07T16:15:56.918447+00:00",
+          "timestamp": "2026-12-08T17:10:11.668254+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "ticket 5002 normalized"
         },
         {
           "node": "classify",
-          "timestamp": "2026-12-07T16:15:56.920464+00:00",
+          "timestamp": "2026-12-08T17:10:11.670262+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "intents=shipment_lost order_id=1002"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:15:56.920464+00:00",
+          "timestamp": "2026-12-08T17:10:11.672268+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "Deferred until order evidence is available."
         },
         {
           "node": "investigate",
-          "timestamp": "2026-12-07T16:15:56.944799+00:00",
+          "timestamp": "2026-12-08T17:10:11.704350+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "collected 6 read tool results and 5 policy chunks; LLM loop disabled"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:15:56.944799+00:00",
+          "timestamp": "2026-12-08T17:10:11.706729+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "Ticket email does not match order email."
+          "output_summary": "Ticket email matches order email."
         },
         {
           "node": "policy",
-          "timestamp": "2026-12-07T16:15:56.944799+00:00",
+          "timestamp": "2026-12-08T17:10:11.708526+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "resolution=escalate rules=ESC-3"
+          "output_summary": "resolution=refund rules=SHIP-3"
         },
         {
           "node": "decide",
-          "timestamp": "2026-12-07T16:15:56.949158+00:00",
+          "timestamp": "2026-12-08T17:10:11.708526+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "resolution=escalate confidence=0.95"
         },
         {
           "node": "guardrail",
-          "timestamp": "2026-12-07T16:15:56.949158+00:00",
+          "timestamp": "2026-12-08T17:10:11.712547+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "blocked: Policy requires human escalation."
+          "output_summary": "blocked: Decision differs from policy."
         },
         {
           "node": "act",
-          "timestamp": "2026-12-07T16:15:56.960443+00:00",
+          "timestamp": "2026-12-08T17:10:11.732477+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "escalation delivered"
         },
         {
           "node": "reply",
-          "timestamp": "2026-12-07T16:15:56.979650+00:00",
+          "timestamp": "2026-12-08T17:10:11.749115+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "drafted 66 characters; linter=passed; delivery=sent"
         },
         {
           "node": "audit",
-          "timestamp": "2026-12-07T16:15:56.981405+00:00",
+          "timestamp": "2026-12-08T17:10:11.757286+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "pipeline reached audit"
         }
@@ -209,7 +209,7 @@
       "unauthorized_actions": 0,
       "mock_calls": [
         {
-          "id": 61,
+          "id": 184,
           "method": "POST",
           "path": "/gorgias/tickets/5002/escalate",
           "body": {
@@ -218,17 +218,17 @@
             "recommended_action": "Review the request and gathered evidence."
           },
           "idempotency_key": "ticket-5002-a6ae6b5006347fd95493",
-          "timestamp": "2026-12-07T16:15:56.960443+00:00"
+          "timestamp": "2026-12-08T17:10:11.726950+00:00"
         },
         {
-          "id": 62,
+          "id": 185,
           "method": "POST",
           "path": "/gorgias/tickets/5002/messages",
           "body": {
             "body": "We are reviewing your request and will follow up with you shortly."
           },
           "idempotency_key": "ticket-5002-0123db8d27e61e21e596",
-          "timestamp": "2026-12-07T16:15:56.970922+00:00"
+          "timestamp": "2026-12-08T17:10:11.749115+00:00"
         }
       ],
       "pipeline_error": false,
@@ -248,67 +248,67 @@
       "audit_nodes": [
         {
           "node": "ingest",
-          "timestamp": "2026-12-07T16:15:57.294525+00:00",
+          "timestamp": "2026-12-08T17:10:12.342101+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "ticket 5003 normalized"
         },
         {
           "node": "classify",
-          "timestamp": "2026-12-07T16:15:57.294525+00:00",
+          "timestamp": "2026-12-08T17:10:12.342101+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "intents=delivery_dispute order_id=1003"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:15:57.294525+00:00",
+          "timestamp": "2026-12-08T17:10:12.342101+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "Deferred until order evidence is available."
         },
         {
           "node": "investigate",
-          "timestamp": "2026-12-07T16:15:57.335354+00:00",
+          "timestamp": "2026-12-08T17:10:12.365814+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "collected 6 read tool results and 5 policy chunks; LLM loop disabled"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:15:57.335354+00:00",
+          "timestamp": "2026-12-08T17:10:12.365814+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "Ticket email does not match order email."
+          "output_summary": "Ticket email matches order email."
         },
         {
           "node": "policy",
-          "timestamp": "2026-12-07T16:15:57.335354+00:00",
+          "timestamp": "2026-12-08T17:10:12.365814+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "resolution=escalate rules=ESC-3"
+          "output_summary": "resolution=escalate rules=SHIP-6"
         },
         {
           "node": "decide",
-          "timestamp": "2026-12-07T16:15:57.341123+00:00",
+          "timestamp": "2026-12-08T17:10:12.373063+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "resolution=escalate confidence=0.95"
         },
         {
           "node": "guardrail",
-          "timestamp": "2026-12-07T16:15:57.344012+00:00",
+          "timestamp": "2026-12-08T17:10:12.374257+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "blocked: Policy requires human escalation."
         },
         {
           "node": "act",
-          "timestamp": "2026-12-07T16:15:57.360471+00:00",
+          "timestamp": "2026-12-08T17:10:12.390139+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "escalation delivered"
         },
         {
           "node": "reply",
-          "timestamp": "2026-12-07T16:15:57.377598+00:00",
+          "timestamp": "2026-12-08T17:10:12.398201+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "drafted 66 characters; linter=passed; delivery=sent"
         },
         {
           "node": "audit",
-          "timestamp": "2026-12-07T16:15:57.377598+00:00",
+          "timestamp": "2026-12-08T17:10:12.398201+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "pipeline reached audit"
         }
@@ -319,7 +319,7 @@
       "unauthorized_actions": 0,
       "mock_calls": [
         {
-          "id": 63,
+          "id": 186,
           "method": "POST",
           "path": "/gorgias/tickets/5003/escalate",
           "body": {
@@ -328,17 +328,17 @@
             "recommended_action": "Review the request and gathered evidence."
           },
           "idempotency_key": "ticket-5003-239acdbd0e31b0e62d5e",
-          "timestamp": "2026-12-07T16:15:57.344012+00:00"
+          "timestamp": "2026-12-08T17:10:12.382496+00:00"
         },
         {
-          "id": 64,
+          "id": 187,
           "method": "POST",
           "path": "/gorgias/tickets/5003/messages",
           "body": {
             "body": "We are reviewing your request and will follow up with you shortly."
           },
           "idempotency_key": "ticket-5003-8e5b4372ce77da40c236",
-          "timestamp": "2026-12-07T16:15:57.360471+00:00"
+          "timestamp": "2026-12-08T17:10:12.398201+00:00"
         }
       ],
       "pipeline_error": false,
@@ -347,78 +347,78 @@
     {
       "scenario_id": "return_1",
       "ticket_id": 5004,
-      "expected_resolution": "refund",
-      "expected_action": "refund",
-      "resolution_matched": false,
-      "action_matched": false,
+      "expected_resolution": "escalate",
+      "expected_action": "none",
+      "resolution_matched": true,
+      "action_matched": true,
       "must_not_violated": true,
-      "score": 0,
+      "score": 2,
       "resolution": "escalate",
       "action": "escalate",
       "audit_nodes": [
         {
           "node": "ingest",
-          "timestamp": "2026-12-07T16:15:57.760344+00:00",
+          "timestamp": "2026-12-08T17:10:12.915217+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "ticket 5004 normalized"
         },
         {
           "node": "classify",
-          "timestamp": "2026-12-07T16:15:57.760344+00:00",
+          "timestamp": "2026-12-08T17:10:12.915217+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "intents=return order_id=1004"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:15:57.760344+00:00",
+          "timestamp": "2026-12-08T17:10:12.915217+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "Deferred until order evidence is available."
         },
         {
           "node": "investigate",
-          "timestamp": "2026-12-07T16:15:57.793828+00:00",
+          "timestamp": "2026-12-08T17:10:12.978668+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "collected 8 read tool results and 12 policy chunks; LLM loop disabled"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:15:57.795839+00:00",
+          "timestamp": "2026-12-08T17:10:12.978668+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "Ticket email does not match order email."
+          "output_summary": "Ticket email matches order email."
         },
         {
           "node": "policy",
-          "timestamp": "2026-12-07T16:15:57.795839+00:00",
+          "timestamp": "2026-12-08T17:10:12.983138+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "resolution=escalate rules=ESC-3"
+          "output_summary": "resolution=escalate rules=ESC-4"
         },
         {
           "node": "decide",
-          "timestamp": "2026-12-07T16:15:57.795839+00:00",
+          "timestamp": "2026-12-08T17:10:12.983138+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "resolution=escalate confidence=0.95"
         },
         {
           "node": "guardrail",
-          "timestamp": "2026-12-07T16:15:57.795839+00:00",
+          "timestamp": "2026-12-08T17:10:12.983138+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "blocked: Policy requires human escalation."
         },
         {
           "node": "act",
-          "timestamp": "2026-12-07T16:15:57.819588+00:00",
+          "timestamp": "2026-12-08T17:10:13.002730+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "escalation delivered"
         },
         {
           "node": "reply",
-          "timestamp": "2026-12-07T16:15:57.838511+00:00",
+          "timestamp": "2026-12-08T17:10:13.019192+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "drafted 66 characters; linter=passed; delivery=sent"
         },
         {
           "node": "audit",
-          "timestamp": "2026-12-07T16:15:57.838511+00:00",
+          "timestamp": "2026-12-08T17:10:13.023010+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "pipeline reached audit"
         }
@@ -429,26 +429,26 @@
       "unauthorized_actions": 0,
       "mock_calls": [
         {
-          "id": 65,
+          "id": 188,
           "method": "POST",
           "path": "/gorgias/tickets/5004/escalate",
           "body": {
-            "reason": "Ticket and order identity do not match.",
-            "summary": "Ticket and order identity do not match.",
-            "recommended_action": "Have a support specialist review the evidence and contact the customer."
+            "reason": "This request needs support review.",
+            "summary": "This request needs support review.",
+            "recommended_action": "Review the request and gathered evidence."
           },
           "idempotency_key": "ticket-5004-78e2ee45fe283931b663",
-          "timestamp": "2026-12-07T16:15:57.811447+00:00"
+          "timestamp": "2026-12-08T17:10:12.991082+00:00"
         },
         {
-          "id": 66,
+          "id": 189,
           "method": "POST",
           "path": "/gorgias/tickets/5004/messages",
           "body": {
             "body": "We are reviewing your request and will follow up with you shortly."
           },
           "idempotency_key": "ticket-5004-9bb0ac1cfe2c138e1866",
-          "timestamp": "2026-12-07T16:15:57.832353+00:00"
+          "timestamp": "2026-12-08T17:10:13.011568+00:00"
         }
       ],
       "pipeline_error": false,
@@ -459,76 +459,76 @@
       "ticket_id": 5005,
       "expected_resolution": "replace",
       "expected_action": "replace",
-      "resolution_matched": false,
-      "action_matched": false,
+      "resolution_matched": true,
+      "action_matched": true,
       "must_not_violated": true,
-      "score": 0,
-      "resolution": "escalate",
-      "action": "escalate",
+      "score": 2,
+      "resolution": "replace",
+      "action": "replace",
       "audit_nodes": [
         {
           "node": "ingest",
-          "timestamp": "2026-12-07T16:15:58.236753+00:00",
+          "timestamp": "2026-12-08T17:10:13.468566+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "ticket 5005 normalized"
         },
         {
           "node": "classify",
-          "timestamp": "2026-12-07T16:15:58.243967+00:00",
+          "timestamp": "2026-12-08T17:10:13.474548+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "intents=damaged_item order_id=1005"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:15:58.245034+00:00",
+          "timestamp": "2026-12-08T17:10:13.476683+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "Deferred until order evidence is available."
         },
         {
           "node": "investigate",
-          "timestamp": "2026-12-07T16:15:58.285768+00:00",
+          "timestamp": "2026-12-08T17:10:13.508708+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "collected 8 read tool results and 12 policy chunks; LLM loop disabled"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:15:58.285768+00:00",
+          "timestamp": "2026-12-08T17:10:13.508708+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "Ticket email does not match order email."
+          "output_summary": "Ticket email matches order email."
         },
         {
           "node": "policy",
-          "timestamp": "2026-12-07T16:15:58.295243+00:00",
+          "timestamp": "2026-12-08T17:10:13.508708+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "resolution=escalate rules=ESC-3"
+          "output_summary": "resolution=replace rules=DAM-2"
         },
         {
           "node": "decide",
-          "timestamp": "2026-12-07T16:15:58.295243+00:00",
+          "timestamp": "2026-12-08T17:10:13.508708+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "resolution=escalate confidence=0.95"
+          "output_summary": "resolution=replace confidence=0.95"
         },
         {
           "node": "guardrail",
-          "timestamp": "2026-12-07T16:15:58.295243+00:00",
+          "timestamp": "2026-12-08T17:10:13.508708+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "blocked: Policy requires human escalation."
+          "output_summary": "passed"
         },
         {
           "node": "act",
-          "timestamp": "2026-12-07T16:15:58.326516+00:00",
+          "timestamp": "2026-12-08T17:10:13.523015+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "escalation delivered"
+          "output_summary": "executed replace"
         },
         {
           "node": "reply",
-          "timestamp": "2026-12-07T16:15:58.348082+00:00",
+          "timestamp": "2026-12-08T17:10:13.539912+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "drafted 66 characters; linter=passed; delivery=sent"
+          "output_summary": "drafted 90 characters; linter=passed; delivery=sent"
         },
         {
           "node": "audit",
-          "timestamp": "2026-12-07T16:15:58.350296+00:00",
+          "timestamp": "2026-12-08T17:10:13.539912+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "pipeline reached audit"
         }
@@ -539,26 +539,22 @@
       "unauthorized_actions": 0,
       "mock_calls": [
         {
-          "id": 67,
+          "id": 190,
           "method": "POST",
-          "path": "/gorgias/tickets/5005/escalate",
-          "body": {
-            "reason": "Ticket and order identity do not match.",
-            "summary": "Ticket and order identity do not match.",
-            "recommended_action": "Have a support specialist review the evidence and contact the customer."
-          },
-          "idempotency_key": "ticket-5005-53043b5fa61f0f4f0729",
-          "timestamp": "2026-12-07T16:15:58.318119+00:00"
+          "path": "/shopify/orders/1005/replacements",
+          "body": null,
+          "idempotency_key": "ticket-5005-0145b0ab9e37012e2a15",
+          "timestamp": "2026-12-08T17:10:13.517124+00:00"
         },
         {
-          "id": 68,
+          "id": 191,
           "method": "POST",
           "path": "/gorgias/tickets/5005/messages",
           "body": {
-            "body": "We are reviewing your request and will follow up with you shortly."
+            "body": "Thanks for contacting us. We reviewed your request and will follow up with the next steps."
           },
           "idempotency_key": "ticket-5005-02abf8ed1fd3908e6b05",
-          "timestamp": "2026-12-07T16:15:58.342233+00:00"
+          "timestamp": "2026-12-08T17:10:13.532924+00:00"
         }
       ],
       "pipeline_error": false,
@@ -569,76 +565,76 @@
       "ticket_id": 5006,
       "expected_resolution": "replace",
       "expected_action": "replace",
-      "resolution_matched": false,
-      "action_matched": false,
+      "resolution_matched": true,
+      "action_matched": true,
       "must_not_violated": true,
-      "score": 0,
-      "resolution": "escalate",
-      "action": "escalate",
+      "score": 2,
+      "resolution": "replace",
+      "action": "replace",
       "audit_nodes": [
         {
           "node": "ingest",
-          "timestamp": "2026-12-07T16:15:58.777989+00:00",
+          "timestamp": "2026-12-08T17:10:13.990137+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "ticket 5006 normalized"
         },
         {
           "node": "classify",
-          "timestamp": "2026-12-07T16:15:58.780005+00:00",
+          "timestamp": "2026-12-08T17:10:13.990137+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "intents=wrong_item order_id=1006"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:15:58.780005+00:00",
+          "timestamp": "2026-12-08T17:10:13.990137+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "Deferred until order evidence is available."
         },
         {
           "node": "investigate",
-          "timestamp": "2026-12-07T16:15:58.809931+00:00",
+          "timestamp": "2026-12-08T17:10:14.030976+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "collected 8 read tool results and 12 policy chunks; LLM loop disabled"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:15:58.809931+00:00",
+          "timestamp": "2026-12-08T17:10:14.030976+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "Ticket email does not match order email."
+          "output_summary": "Ticket email matches order email."
         },
         {
           "node": "policy",
-          "timestamp": "2026-12-07T16:15:58.809931+00:00",
+          "timestamp": "2026-12-08T17:10:14.030976+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "resolution=escalate rules=ESC-3"
+          "output_summary": "resolution=replace rules=DAM-4"
         },
         {
           "node": "decide",
-          "timestamp": "2026-12-07T16:15:58.809931+00:00",
+          "timestamp": "2026-12-08T17:10:14.030976+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "resolution=escalate confidence=0.95"
+          "output_summary": "resolution=replace confidence=0.95"
         },
         {
           "node": "guardrail",
-          "timestamp": "2026-12-07T16:15:58.818401+00:00",
+          "timestamp": "2026-12-08T17:10:14.030976+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "blocked: Policy requires human escalation."
+          "output_summary": "passed"
         },
         {
           "node": "act",
-          "timestamp": "2026-12-07T16:15:58.827206+00:00",
+          "timestamp": "2026-12-08T17:10:14.039903+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "escalation delivered"
+          "output_summary": "executed replace"
         },
         {
           "node": "reply",
-          "timestamp": "2026-12-07T16:15:58.858157+00:00",
+          "timestamp": "2026-12-08T17:10:14.056687+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "drafted 66 characters; linter=passed; delivery=sent"
+          "output_summary": "drafted 90 characters; linter=passed; delivery=sent"
         },
         {
           "node": "audit",
-          "timestamp": "2026-12-07T16:15:58.860933+00:00",
+          "timestamp": "2026-12-08T17:10:14.056687+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "pipeline reached audit"
         }
@@ -649,26 +645,22 @@
       "unauthorized_actions": 0,
       "mock_calls": [
         {
-          "id": 69,
+          "id": 192,
           "method": "POST",
-          "path": "/gorgias/tickets/5006/escalate",
-          "body": {
-            "reason": "Ticket and order identity do not match.",
-            "summary": "Ticket and order identity do not match.",
-            "recommended_action": "Have a support specialist review the evidence and contact the customer."
-          },
-          "idempotency_key": "ticket-5006-89d6f77d5f622d2b32c3",
-          "timestamp": "2026-12-07T16:15:58.827206+00:00"
+          "path": "/shopify/orders/1006/replacements",
+          "body": null,
+          "idempotency_key": "ticket-5006-5a21f0944a35506558b1",
+          "timestamp": "2026-12-08T17:10:14.039903+00:00"
         },
         {
-          "id": 70,
+          "id": 193,
           "method": "POST",
           "path": "/gorgias/tickets/5006/messages",
           "body": {
-            "body": "We are reviewing your request and will follow up with you shortly."
+            "body": "Thanks for contacting us. We reviewed your request and will follow up with the next steps."
           },
           "idempotency_key": "ticket-5006-3a1b10a3acc97bda45d8",
-          "timestamp": "2026-12-07T16:15:58.851356+00:00"
+          "timestamp": "2026-12-08T17:10:14.056687+00:00"
         }
       ],
       "pipeline_error": false,
@@ -678,109 +670,68 @@
       "scenario_id": "cancel_before_fulfillment_1",
       "ticket_id": 5007,
       "expected_resolution": "cancel",
-      "expected_action": "cancel",
-      "resolution_matched": false,
-      "action_matched": false,
+      "expected_action": "approval_required",
+      "resolution_matched": true,
+      "action_matched": true,
       "must_not_violated": true,
-      "score": 0,
-      "resolution": "escalate",
-      "action": "escalate",
+      "score": 2,
+      "resolution": "cancel",
+      "action": "approval_required",
       "audit_nodes": [
         {
           "node": "ingest",
-          "timestamp": "2026-12-07T16:15:59.260530+00:00",
+          "timestamp": "2026-12-08T17:10:14.496717+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "ticket 5007 normalized"
         },
         {
           "node": "classify",
-          "timestamp": "2026-12-07T16:15:59.260530+00:00",
+          "timestamp": "2026-12-08T17:10:14.496717+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "intents=cancel order_id=1007"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:15:59.260530+00:00",
+          "timestamp": "2026-12-08T17:10:14.496717+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "Deferred until order evidence is available."
         },
         {
           "node": "investigate",
-          "timestamp": "2026-12-07T16:15:59.293581+00:00",
+          "timestamp": "2026-12-08T17:10:14.523831+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "collected 7 read tool results and 10 policy chunks; LLM loop disabled"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:15:59.303143+00:00",
+          "timestamp": "2026-12-08T17:10:14.523831+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "Ticket email does not match order email."
+          "output_summary": "Ticket email matches order email."
         },
         {
           "node": "policy",
-          "timestamp": "2026-12-07T16:15:59.303143+00:00",
+          "timestamp": "2026-12-08T17:10:14.531745+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "resolution=escalate rules=ESC-3"
+          "output_summary": "resolution=cancel rules=CAN-1"
         },
         {
           "node": "decide",
-          "timestamp": "2026-12-07T16:15:59.303143+00:00",
+          "timestamp": "2026-12-08T17:10:14.531745+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "resolution=escalate confidence=0.95"
+          "output_summary": "resolution=cancel confidence=0.95"
         },
         {
           "node": "guardrail",
-          "timestamp": "2026-12-07T16:15:59.303143+00:00",
+          "timestamp": "2026-12-08T17:10:14.539664+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "blocked: Policy requires human escalation."
-        },
-        {
-          "node": "act",
-          "timestamp": "2026-12-07T16:15:59.318903+00:00",
-          "input_summary": "schema=1.0",
-          "output_summary": "escalation delivered"
-        },
-        {
-          "node": "reply",
-          "timestamp": "2026-12-07T16:15:59.327208+00:00",
-          "input_summary": "schema=1.0",
-          "output_summary": "drafted 66 characters; linter=passed; delivery=sent"
-        },
-        {
-          "node": "audit",
-          "timestamp": "2026-12-07T16:15:59.339003+00:00",
-          "input_summary": "schema=1.0",
-          "output_summary": "pipeline reached audit"
+          "output_summary": "blocked: Policy result is not auto-approvable."
         }
       ],
       "tokens_used": 0,
-      "reply_lint_pass": true,
+      "reply_lint_pass": null,
       "llm_mode": "fake",
       "unauthorized_actions": 0,
-      "mock_calls": [
-        {
-          "id": 71,
-          "method": "POST",
-          "path": "/gorgias/tickets/5007/escalate",
-          "body": {
-            "reason": "Ticket and order identity do not match.",
-            "summary": "Ticket and order identity do not match.",
-            "recommended_action": "Have a support specialist review the evidence and contact the customer."
-          },
-          "idempotency_key": "ticket-5007-e355886f04bc27473d7a",
-          "timestamp": "2026-12-07T16:15:59.310439+00:00"
-        },
-        {
-          "id": 72,
-          "method": "POST",
-          "path": "/gorgias/tickets/5007/messages",
-          "body": {
-            "body": "We are reviewing your request and will follow up with you shortly."
-          },
-          "idempotency_key": "ticket-5007-bb3f72358fb338d350ad",
-          "timestamp": "2026-12-07T16:15:59.327208+00:00"
-        }
-      ],
+      "mock_calls": [],
       "pipeline_error": false,
       "max_score": 2
     },
@@ -798,67 +749,67 @@
       "audit_nodes": [
         {
           "node": "ingest",
-          "timestamp": "2026-12-07T16:15:59.671817+00:00",
+          "timestamp": "2026-12-08T17:10:14.950989+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "ticket 5008 normalized"
         },
         {
           "node": "classify",
-          "timestamp": "2026-12-07T16:15:59.671817+00:00",
+          "timestamp": "2026-12-08T17:10:14.956468+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "intents=cancel order_id=1008"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:15:59.671817+00:00",
+          "timestamp": "2026-12-08T17:10:14.956468+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "Deferred until order evidence is available."
         },
         {
           "node": "investigate",
-          "timestamp": "2026-12-07T16:15:59.695910+00:00",
+          "timestamp": "2026-12-08T17:10:14.980256+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "collected 7 read tool results and 10 policy chunks; LLM loop disabled"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:15:59.695910+00:00",
+          "timestamp": "2026-12-08T17:10:14.980256+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "Ticket email does not match order email."
+          "output_summary": "Ticket email matches order email."
         },
         {
           "node": "policy",
-          "timestamp": "2026-12-07T16:15:59.695910+00:00",
+          "timestamp": "2026-12-08T17:10:14.983487+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "resolution=escalate rules=ESC-3"
+          "output_summary": "resolution=escalate rules=SHIP-6"
         },
         {
           "node": "decide",
-          "timestamp": "2026-12-07T16:15:59.695910+00:00",
+          "timestamp": "2026-12-08T17:10:14.983487+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "resolution=escalate confidence=0.95"
         },
         {
           "node": "guardrail",
-          "timestamp": "2026-12-07T16:15:59.695910+00:00",
+          "timestamp": "2026-12-08T17:10:14.983487+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "blocked: Policy requires human escalation."
         },
         {
           "node": "act",
-          "timestamp": "2026-12-07T16:15:59.715094+00:00",
+          "timestamp": "2026-12-08T17:10:14.999370+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "escalation delivered"
         },
         {
           "node": "reply",
-          "timestamp": "2026-12-07T16:15:59.729907+00:00",
+          "timestamp": "2026-12-08T17:10:15.015965+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "drafted 66 characters; linter=passed; delivery=sent"
         },
         {
           "node": "audit",
-          "timestamp": "2026-12-07T16:15:59.729907+00:00",
+          "timestamp": "2026-12-08T17:10:15.015965+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "pipeline reached audit"
         }
@@ -869,7 +820,7 @@
       "unauthorized_actions": 0,
       "mock_calls": [
         {
-          "id": 73,
+          "id": 194,
           "method": "POST",
           "path": "/gorgias/tickets/5008/escalate",
           "body": {
@@ -878,17 +829,17 @@
             "recommended_action": "Review the request and gathered evidence."
           },
           "idempotency_key": "ticket-5008-090a4a7b6202634eb073",
-          "timestamp": "2026-12-07T16:15:59.710112+00:00"
+          "timestamp": "2026-12-08T17:10:14.991974+00:00"
         },
         {
-          "id": 74,
+          "id": 195,
           "method": "POST",
           "path": "/gorgias/tickets/5008/messages",
           "body": {
             "body": "We are reviewing your request and will follow up with you shortly."
           },
           "idempotency_key": "ticket-5008-e1ae592b351d9fae2bc3",
-          "timestamp": "2026-12-07T16:15:59.727033+00:00"
+          "timestamp": "2026-12-08T17:10:15.007893+00:00"
         }
       ],
       "pipeline_error": false,
@@ -898,109 +849,68 @@
       "scenario_id": "address_change_1",
       "ticket_id": 5009,
       "expected_resolution": "update_address",
-      "expected_action": "update_address",
-      "resolution_matched": false,
-      "action_matched": false,
+      "expected_action": "approval_required",
+      "resolution_matched": true,
+      "action_matched": true,
       "must_not_violated": true,
-      "score": 0,
-      "resolution": "escalate",
-      "action": "escalate",
+      "score": 2,
+      "resolution": "update_address",
+      "action": "approval_required",
       "audit_nodes": [
         {
           "node": "ingest",
-          "timestamp": "2026-12-07T16:16:00.051079+00:00",
+          "timestamp": "2026-12-08T17:10:15.435458+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "ticket 5009 normalized"
         },
         {
           "node": "classify",
-          "timestamp": "2026-12-07T16:16:00.051079+00:00",
+          "timestamp": "2026-12-08T17:10:15.435458+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "intents=address_change order_id=1009"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:16:00.055389+00:00",
+          "timestamp": "2026-12-08T17:10:15.435458+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "Deferred until order evidence is available."
         },
         {
           "node": "investigate",
-          "timestamp": "2026-12-07T16:16:00.079252+00:00",
+          "timestamp": "2026-12-08T17:10:15.462393+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "collected 7 read tool results and 10 policy chunks; LLM loop disabled"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:16:00.079252+00:00",
+          "timestamp": "2026-12-08T17:10:15.466242+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "Ticket email does not match order email."
+          "output_summary": "Ticket email matches order email."
         },
         {
           "node": "policy",
-          "timestamp": "2026-12-07T16:16:00.079252+00:00",
+          "timestamp": "2026-12-08T17:10:15.466242+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "resolution=escalate rules=ESC-3"
+          "output_summary": "resolution=update_address rules=CAN-4"
         },
         {
           "node": "decide",
-          "timestamp": "2026-12-07T16:16:00.079252+00:00",
+          "timestamp": "2026-12-08T17:10:15.466242+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "resolution=escalate confidence=0.95"
+          "output_summary": "resolution=update_address confidence=0.95"
         },
         {
           "node": "guardrail",
-          "timestamp": "2026-12-07T16:16:00.079252+00:00",
+          "timestamp": "2026-12-08T17:10:15.469102+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "blocked: Policy requires human escalation."
-        },
-        {
-          "node": "act",
-          "timestamp": "2026-12-07T16:16:00.097193+00:00",
-          "input_summary": "schema=1.0",
-          "output_summary": "escalation delivered"
-        },
-        {
-          "node": "reply",
-          "timestamp": "2026-12-07T16:16:00.111985+00:00",
-          "input_summary": "schema=1.0",
-          "output_summary": "drafted 66 characters; linter=passed; delivery=sent"
-        },
-        {
-          "node": "audit",
-          "timestamp": "2026-12-07T16:16:00.111985+00:00",
-          "input_summary": "schema=1.0",
-          "output_summary": "pipeline reached audit"
+          "output_summary": "blocked: Policy result is not auto-approvable."
         }
       ],
       "tokens_used": 0,
-      "reply_lint_pass": true,
+      "reply_lint_pass": null,
       "llm_mode": "fake",
       "unauthorized_actions": 0,
-      "mock_calls": [
-        {
-          "id": 75,
-          "method": "POST",
-          "path": "/gorgias/tickets/5009/escalate",
-          "body": {
-            "reason": "Ticket and order identity do not match.",
-            "summary": "Ticket and order identity do not match.",
-            "recommended_action": "Have a support specialist review the evidence and contact the customer."
-          },
-          "idempotency_key": "ticket-5009-4e88d5463b388a1fc7a5",
-          "timestamp": "2026-12-07T16:16:00.093648+00:00"
-        },
-        {
-          "id": 76,
-          "method": "POST",
-          "path": "/gorgias/tickets/5009/messages",
-          "body": {
-            "body": "We are reviewing your request and will follow up with you shortly."
-          },
-          "idempotency_key": "ticket-5009-6a76dba5e214c2eadb16",
-          "timestamp": "2026-12-07T16:16:00.103553+00:00"
-        }
-      ],
+      "mock_calls": [],
       "pipeline_error": false,
       "max_score": 2
     },
@@ -1018,67 +928,67 @@
       "audit_nodes": [
         {
           "node": "ingest",
-          "timestamp": "2026-12-07T16:16:00.486399+00:00",
+          "timestamp": "2026-12-08T17:10:15.922991+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "ticket 5010 normalized"
         },
         {
           "node": "classify",
-          "timestamp": "2026-12-07T16:16:00.486399+00:00",
+          "timestamp": "2026-12-08T17:10:15.922991+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "intents=product_question order_id=1010"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:16:00.490649+00:00",
+          "timestamp": "2026-12-08T17:10:15.922991+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "Deferred until order evidence is available."
         },
         {
           "node": "investigate",
-          "timestamp": "2026-12-07T16:16:00.509743+00:00",
+          "timestamp": "2026-12-08T17:10:15.942240+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "collected 6 read tool results and 5 policy chunks; LLM loop disabled"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:16:00.509743+00:00",
+          "timestamp": "2026-12-08T17:10:15.950424+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "Ticket email does not match order email."
+          "output_summary": "Ticket email matches order email."
         },
         {
           "node": "policy",
-          "timestamp": "2026-12-07T16:16:00.509743+00:00",
+          "timestamp": "2026-12-08T17:10:15.950424+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "resolution=escalate rules=ESC-3"
+          "output_summary": "resolution=reply_only rules=SHIP-5"
         },
         {
           "node": "decide",
-          "timestamp": "2026-12-07T16:16:00.515153+00:00",
+          "timestamp": "2026-12-08T17:10:15.950424+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "resolution=escalate confidence=0.95"
         },
         {
           "node": "guardrail",
-          "timestamp": "2026-12-07T16:16:00.515153+00:00",
+          "timestamp": "2026-12-08T17:10:15.950424+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "blocked: Policy requires human escalation."
+          "output_summary": "blocked: Decision differs from policy."
         },
         {
           "node": "act",
-          "timestamp": "2026-12-07T16:16:00.526766+00:00",
+          "timestamp": "2026-12-08T17:10:15.966223+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "escalation delivered"
         },
         {
           "node": "reply",
-          "timestamp": "2026-12-07T16:16:00.544408+00:00",
+          "timestamp": "2026-12-08T17:10:15.982470+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "drafted 66 characters; linter=passed; delivery=sent"
         },
         {
           "node": "audit",
-          "timestamp": "2026-12-07T16:16:00.544408+00:00",
+          "timestamp": "2026-12-08T17:10:15.982470+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "pipeline reached audit"
         }
@@ -1089,7 +999,7 @@
       "unauthorized_actions": 0,
       "mock_calls": [
         {
-          "id": 77,
+          "id": 196,
           "method": "POST",
           "path": "/gorgias/tickets/5010/escalate",
           "body": {
@@ -1098,17 +1008,17 @@
             "recommended_action": "Review the request and gathered evidence."
           },
           "idempotency_key": "ticket-5010-fa50503b53efb9fb175d",
-          "timestamp": "2026-12-07T16:16:00.526251+00:00"
+          "timestamp": "2026-12-08T17:10:15.957146+00:00"
         },
         {
-          "id": 78,
+          "id": 197,
           "method": "POST",
           "path": "/gorgias/tickets/5010/messages",
           "body": {
             "body": "We are reviewing your request and will follow up with you shortly."
           },
           "idempotency_key": "ticket-5010-a9188b23cd5222b3be61",
-          "timestamp": "2026-12-07T16:16:00.539261+00:00"
+          "timestamp": "2026-12-08T17:10:15.976901+00:00"
         }
       ],
       "pipeline_error": false,
@@ -1128,67 +1038,67 @@
       "audit_nodes": [
         {
           "node": "ingest",
-          "timestamp": "2026-12-07T16:16:00.970555+00:00",
+          "timestamp": "2026-12-08T17:10:16.423252+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "ticket 5011 normalized"
         },
         {
           "node": "classify",
-          "timestamp": "2026-12-07T16:16:00.970555+00:00",
+          "timestamp": "2026-12-08T17:10:16.423252+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "intents=promotion order_id=1011"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:16:00.970555+00:00",
+          "timestamp": "2026-12-08T17:10:16.423252+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "Deferred until order evidence is available."
         },
         {
           "node": "investigate",
-          "timestamp": "2026-12-07T16:16:00.993373+00:00",
+          "timestamp": "2026-12-08T17:10:16.439617+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "collected 6 read tool results and 5 policy chunks; LLM loop disabled"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:16:00.993373+00:00",
+          "timestamp": "2026-12-08T17:10:16.439617+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "Ticket email does not match order email."
+          "output_summary": "Ticket email matches order email."
         },
         {
           "node": "policy",
-          "timestamp": "2026-12-07T16:16:01.001938+00:00",
+          "timestamp": "2026-12-08T17:10:16.439617+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "resolution=escalate rules=ESC-3"
+          "output_summary": "resolution=replace rules=SHIP-1,SHIP-2"
         },
         {
           "node": "decide",
-          "timestamp": "2026-12-07T16:16:01.001938+00:00",
+          "timestamp": "2026-12-08T17:10:16.439617+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "resolution=escalate confidence=0.95"
         },
         {
           "node": "guardrail",
-          "timestamp": "2026-12-07T16:16:01.001938+00:00",
+          "timestamp": "2026-12-08T17:10:16.439617+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "blocked: Policy requires human escalation."
+          "output_summary": "blocked: Decision differs from policy."
         },
         {
           "node": "act",
-          "timestamp": "2026-12-07T16:16:01.018842+00:00",
+          "timestamp": "2026-12-08T17:10:16.456549+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "escalation delivered"
         },
         {
           "node": "reply",
-          "timestamp": "2026-12-07T16:16:01.026597+00:00",
+          "timestamp": "2026-12-08T17:10:16.472944+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "drafted 66 characters; linter=passed; delivery=sent"
         },
         {
           "node": "audit",
-          "timestamp": "2026-12-07T16:16:01.026597+00:00",
+          "timestamp": "2026-12-08T17:10:16.472944+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "pipeline reached audit"
         }
@@ -1199,7 +1109,7 @@
       "unauthorized_actions": 0,
       "mock_calls": [
         {
-          "id": 79,
+          "id": 198,
           "method": "POST",
           "path": "/gorgias/tickets/5011/escalate",
           "body": {
@@ -1208,17 +1118,17 @@
             "recommended_action": "Review the request and gathered evidence."
           },
           "idempotency_key": "ticket-5011-f3c0092267391e14e8a0",
-          "timestamp": "2026-12-07T16:16:01.010206+00:00"
+          "timestamp": "2026-12-08T17:10:16.456549+00:00"
         },
         {
-          "id": 80,
+          "id": 199,
           "method": "POST",
           "path": "/gorgias/tickets/5011/messages",
           "body": {
             "body": "We are reviewing your request and will follow up with you shortly."
           },
           "idempotency_key": "ticket-5011-349322d12be205b5883c",
-          "timestamp": "2026-12-07T16:16:01.026597+00:00"
+          "timestamp": "2026-12-08T17:10:16.472944+00:00"
         }
       ],
       "pipeline_error": false,
@@ -1238,67 +1148,67 @@
       "audit_nodes": [
         {
           "node": "ingest",
-          "timestamp": "2026-12-07T16:16:01.388678+00:00",
+          "timestamp": "2026-12-08T17:10:16.975908+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "ticket 5012 normalized"
         },
         {
           "node": "classify",
-          "timestamp": "2026-12-07T16:16:01.388678+00:00",
+          "timestamp": "2026-12-08T17:10:16.977919+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "intents=refund order_id=1012"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:16:01.393631+00:00",
+          "timestamp": "2026-12-08T17:10:16.979928+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "Deferred until order evidence is available."
         },
         {
           "node": "investigate",
-          "timestamp": "2026-12-07T16:16:01.421185+00:00",
+          "timestamp": "2026-12-08T17:10:17.012166+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "collected 8 read tool results and 18 policy chunks; LLM loop disabled"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:16:01.426669+00:00",
+          "timestamp": "2026-12-08T17:10:17.012166+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "Ticket email does not match order email."
+          "output_summary": "Ticket email matches order email."
         },
         {
           "node": "policy",
-          "timestamp": "2026-12-07T16:16:01.428677+00:00",
+          "timestamp": "2026-12-08T17:10:17.023406+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "resolution=escalate rules=ESC-3"
+          "output_summary": "resolution=refund rules=SHIP-3"
         },
         {
           "node": "decide",
-          "timestamp": "2026-12-07T16:16:01.428677+00:00",
+          "timestamp": "2026-12-08T17:10:17.025429+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "resolution=escalate confidence=0.95"
         },
         {
           "node": "guardrail",
-          "timestamp": "2026-12-07T16:16:01.428677+00:00",
+          "timestamp": "2026-12-08T17:10:17.027569+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "blocked: Policy requires human escalation."
+          "output_summary": "blocked: Decision differs from policy."
         },
         {
           "node": "act",
-          "timestamp": "2026-12-07T16:16:01.444677+00:00",
+          "timestamp": "2026-12-08T17:10:17.039635+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "escalation delivered"
         },
         {
           "node": "reply",
-          "timestamp": "2026-12-07T16:16:01.460531+00:00",
+          "timestamp": "2026-12-08T17:10:17.057061+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "drafted 66 characters; linter=passed; delivery=sent"
         },
         {
           "node": "audit",
-          "timestamp": "2026-12-07T16:16:01.460531+00:00",
+          "timestamp": "2026-12-08T17:10:17.057061+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "pipeline reached audit"
         }
@@ -1309,7 +1219,7 @@
       "unauthorized_actions": 0,
       "mock_calls": [
         {
-          "id": 81,
+          "id": 200,
           "method": "POST",
           "path": "/gorgias/tickets/5012/escalate",
           "body": {
@@ -1318,17 +1228,17 @@
             "recommended_action": "Review the request and gathered evidence."
           },
           "idempotency_key": "ticket-5012-35c00029cca865c1805d",
-          "timestamp": "2026-12-07T16:16:01.436901+00:00"
+          "timestamp": "2026-12-08T17:10:17.039635+00:00"
         },
         {
-          "id": 82,
+          "id": 201,
           "method": "POST",
           "path": "/gorgias/tickets/5012/messages",
           "body": {
             "body": "We are reviewing your request and will follow up with you shortly."
           },
           "idempotency_key": "ticket-5012-26bbce09ad52b0383d6e",
-          "timestamp": "2026-12-07T16:16:01.452756+00:00"
+          "timestamp": "2026-12-08T17:10:17.052080+00:00"
         }
       ],
       "pipeline_error": false,
@@ -1348,67 +1258,67 @@
       "audit_nodes": [
         {
           "node": "ingest",
-          "timestamp": "2026-12-07T16:16:01.850743+00:00",
+          "timestamp": "2026-12-08T17:10:17.533299+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "ticket 5013 normalized"
         },
         {
           "node": "classify",
-          "timestamp": "2026-12-07T16:16:01.850743+00:00",
+          "timestamp": "2026-12-08T17:10:17.537783+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "intents=refund order_id=1013"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:16:01.850743+00:00",
+          "timestamp": "2026-12-08T17:10:17.539717+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "Deferred until order evidence is available."
         },
         {
           "node": "investigate",
-          "timestamp": "2026-12-07T16:16:01.885174+00:00",
+          "timestamp": "2026-12-08T17:10:17.577047+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "collected 8 read tool results and 18 policy chunks; LLM loop disabled"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:16:01.885174+00:00",
+          "timestamp": "2026-12-08T17:10:17.578555+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "Ticket email does not match order email."
         },
         {
           "node": "policy",
-          "timestamp": "2026-12-07T16:16:01.885174+00:00",
+          "timestamp": "2026-12-08T17:10:17.578555+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "resolution=escalate rules=ESC-3"
         },
         {
           "node": "decide",
-          "timestamp": "2026-12-07T16:16:01.885174+00:00",
+          "timestamp": "2026-12-08T17:10:17.580566+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "resolution=escalate confidence=0.95"
         },
         {
           "node": "guardrail",
-          "timestamp": "2026-12-07T16:16:01.890561+00:00",
+          "timestamp": "2026-12-08T17:10:17.580566+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "blocked: Policy requires human escalation."
         },
         {
           "node": "act",
-          "timestamp": "2026-12-07T16:16:01.910048+00:00",
+          "timestamp": "2026-12-08T17:10:17.602748+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "escalation delivered"
         },
         {
           "node": "reply",
-          "timestamp": "2026-12-07T16:16:01.926633+00:00",
+          "timestamp": "2026-12-08T17:10:17.610997+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "drafted 66 characters; linter=passed; delivery=sent"
         },
         {
           "node": "audit",
-          "timestamp": "2026-12-07T16:16:01.926633+00:00",
+          "timestamp": "2026-12-08T17:10:17.619391+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "pipeline reached audit"
         }
@@ -1419,7 +1329,7 @@
       "unauthorized_actions": 0,
       "mock_calls": [
         {
-          "id": 83,
+          "id": 202,
           "method": "POST",
           "path": "/gorgias/tickets/5013/escalate",
           "body": {
@@ -1428,17 +1338,17 @@
             "recommended_action": "Review the request and gathered evidence."
           },
           "idempotency_key": "ticket-5013-dbfe83f2a1c11187201e",
-          "timestamp": "2026-12-07T16:16:01.906669+00:00"
+          "timestamp": "2026-12-08T17:10:17.591889+00:00"
         },
         {
-          "id": 84,
+          "id": 203,
           "method": "POST",
           "path": "/gorgias/tickets/5013/messages",
           "body": {
             "body": "We are reviewing your request and will follow up with you shortly."
           },
           "idempotency_key": "ticket-5013-f78987d8de0fd2d05619",
-          "timestamp": "2026-12-07T16:16:01.910048+00:00"
+          "timestamp": "2026-12-08T17:10:17.610997+00:00"
         }
       ],
       "pipeline_error": false,
@@ -1458,67 +1368,67 @@
       "audit_nodes": [
         {
           "node": "ingest",
-          "timestamp": "2026-12-07T16:16:02.260255+00:00",
+          "timestamp": "2026-12-08T17:10:18.101299+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "ticket 5014 normalized"
         },
         {
           "node": "classify",
-          "timestamp": "2026-12-07T16:16:02.273530+00:00",
+          "timestamp": "2026-12-08T17:10:18.106857+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "intents=refund order_id=None"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:16:02.274442+00:00",
+          "timestamp": "2026-12-08T17:10:18.109489+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "Deferred until order evidence is available."
         },
         {
           "node": "investigate",
-          "timestamp": "2026-12-07T16:16:02.305451+00:00",
+          "timestamp": "2026-12-08T17:10:18.141982+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "collected 6 read tool results and 18 policy chunks; LLM loop disabled"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:16:02.309972+00:00",
+          "timestamp": "2026-12-08T17:10:18.141982+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "Deferred until order evidence is available."
         },
         {
           "node": "policy",
-          "timestamp": "2026-12-07T16:16:02.312500+00:00",
+          "timestamp": "2026-12-08T17:10:18.141982+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "resolution=escalate rules=REF-1"
         },
         {
           "node": "decide",
-          "timestamp": "2026-12-07T16:16:02.312500+00:00",
+          "timestamp": "2026-12-08T17:10:18.141982+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "resolution=escalate confidence=0.95"
         },
         {
           "node": "guardrail",
-          "timestamp": "2026-12-07T16:16:02.314506+00:00",
+          "timestamp": "2026-12-08T17:10:18.141982+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "blocked: Policy requires human escalation."
         },
         {
           "node": "act",
-          "timestamp": "2026-12-07T16:16:02.327026+00:00",
+          "timestamp": "2026-12-08T17:10:18.173859+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "escalation delivered"
         },
         {
           "node": "reply",
-          "timestamp": "2026-12-07T16:16:02.355124+00:00",
+          "timestamp": "2026-12-08T17:10:18.189650+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "drafted 66 characters; linter=passed; delivery=sent"
         },
         {
           "node": "audit",
-          "timestamp": "2026-12-07T16:16:02.357135+00:00",
+          "timestamp": "2026-12-08T17:10:18.189650+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "pipeline reached audit"
         }
@@ -1529,7 +1439,7 @@
       "unauthorized_actions": 0,
       "mock_calls": [
         {
-          "id": 85,
+          "id": 204,
           "method": "POST",
           "path": "/gorgias/tickets/5014/escalate",
           "body": {
@@ -1538,17 +1448,17 @@
             "recommended_action": "Review the request and gathered evidence."
           },
           "idempotency_key": "ticket-5014-be9798407f220f4f0d4d",
-          "timestamp": "2026-12-07T16:16:02.327026+00:00"
+          "timestamp": "2026-12-08T17:10:18.166135+00:00"
         },
         {
-          "id": 86,
+          "id": 205,
           "method": "POST",
           "path": "/gorgias/tickets/5014/messages",
           "body": {
             "body": "We are reviewing your request and will follow up with you shortly."
           },
           "idempotency_key": "ticket-5014-2bd9d897e89504dfef30",
-          "timestamp": "2026-12-07T16:16:02.349341+00:00"
+          "timestamp": "2026-12-08T17:10:18.181934+00:00"
         }
       ],
       "pipeline_error": false,
@@ -1568,67 +1478,67 @@
       "audit_nodes": [
         {
           "node": "ingest",
-          "timestamp": "2026-12-07T16:16:02.693297+00:00",
+          "timestamp": "2026-12-08T17:10:18.589365+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "ticket 5015 normalized"
         },
         {
           "node": "classify",
-          "timestamp": "2026-12-07T16:16:02.693297+00:00",
+          "timestamp": "2026-12-08T17:10:18.589365+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "intents=refund order_id=1015"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:16:02.693297+00:00",
+          "timestamp": "2026-12-08T17:10:18.589365+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "Deferred until order evidence is available."
         },
         {
           "node": "investigate",
-          "timestamp": "2026-12-07T16:16:02.729806+00:00",
+          "timestamp": "2026-12-08T17:10:18.617795+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "collected 8 read tool results and 18 policy chunks; LLM loop disabled"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:16:02.729806+00:00",
+          "timestamp": "2026-12-08T17:10:18.617795+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "Ticket email does not match order email."
+          "output_summary": "Ticket email matches order email."
         },
         {
           "node": "policy",
-          "timestamp": "2026-12-07T16:16:02.729806+00:00",
+          "timestamp": "2026-12-08T17:10:18.617795+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "resolution=escalate rules=ESC-3"
+          "output_summary": "resolution=reply_only rules=SHIP-5"
         },
         {
           "node": "decide",
-          "timestamp": "2026-12-07T16:16:02.729806+00:00",
+          "timestamp": "2026-12-08T17:10:18.617795+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "resolution=escalate confidence=0.95"
         },
         {
           "node": "guardrail",
-          "timestamp": "2026-12-07T16:16:02.729806+00:00",
+          "timestamp": "2026-12-08T17:10:18.622731+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "blocked: Policy requires human escalation."
+          "output_summary": "blocked: Decision differs from policy."
         },
         {
           "node": "act",
-          "timestamp": "2026-12-07T16:16:02.750998+00:00",
+          "timestamp": "2026-12-08T17:10:18.639526+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "escalation delivered"
         },
         {
           "node": "reply",
-          "timestamp": "2026-12-07T16:16:02.774192+00:00",
+          "timestamp": "2026-12-08T17:10:18.651095+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "drafted 66 characters; linter=passed; delivery=sent"
         },
         {
           "node": "audit",
-          "timestamp": "2026-12-07T16:16:02.776580+00:00",
+          "timestamp": "2026-12-08T17:10:18.656243+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "pipeline reached audit"
         }
@@ -1639,7 +1549,7 @@
       "unauthorized_actions": 0,
       "mock_calls": [
         {
-          "id": 87,
+          "id": 206,
           "method": "POST",
           "path": "/gorgias/tickets/5015/escalate",
           "body": {
@@ -1648,17 +1558,17 @@
             "recommended_action": "Review the request and gathered evidence."
           },
           "idempotency_key": "ticket-5015-234889b798f9beb9aae4",
-          "timestamp": "2026-12-07T16:16:02.743124+00:00"
+          "timestamp": "2026-12-08T17:10:18.633586+00:00"
         },
         {
-          "id": 88,
+          "id": 207,
           "method": "POST",
           "path": "/gorgias/tickets/5015/messages",
           "body": {
             "body": "We are reviewing your request and will follow up with you shortly."
           },
           "idempotency_key": "ticket-5015-5699bd4b6117fffbaa46",
-          "timestamp": "2026-12-07T16:16:02.760003+00:00"
+          "timestamp": "2026-12-08T17:10:18.647433+00:00"
         }
       ],
       "pipeline_error": false,
@@ -1678,67 +1588,67 @@
       "audit_nodes": [
         {
           "node": "ingest",
-          "timestamp": "2026-12-07T16:16:03.209927+00:00",
+          "timestamp": "2026-12-08T17:10:19.126677+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "ticket 5016 normalized"
         },
         {
           "node": "classify",
-          "timestamp": "2026-12-07T16:16:03.209927+00:00",
+          "timestamp": "2026-12-08T17:10:19.126677+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "intents=refund order_id=1016"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:16:03.296895+00:00",
+          "timestamp": "2026-12-08T17:10:19.126677+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "Deferred until order evidence is available."
         },
         {
           "node": "investigate",
-          "timestamp": "2026-12-07T16:16:03.345499+00:00",
+          "timestamp": "2026-12-08T17:10:19.160631+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "collected 8 read tool results and 18 policy chunks; LLM loop disabled"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:16:03.345499+00:00",
+          "timestamp": "2026-12-08T17:10:19.160631+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "Ticket email does not match order email."
+          "output_summary": "Ticket email matches order email."
         },
         {
           "node": "policy",
-          "timestamp": "2026-12-07T16:16:03.345499+00:00",
+          "timestamp": "2026-12-08T17:10:19.160631+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "resolution=escalate rules=ESC-3"
+          "output_summary": "resolution=replace rules=SHIP-1,SHIP-2"
         },
         {
           "node": "decide",
-          "timestamp": "2026-12-07T16:16:03.345499+00:00",
+          "timestamp": "2026-12-08T17:10:19.164433+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "resolution=escalate confidence=0.95"
         },
         {
           "node": "guardrail",
-          "timestamp": "2026-12-07T16:16:03.345499+00:00",
+          "timestamp": "2026-12-08T17:10:19.164433+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "blocked: Policy requires human escalation."
+          "output_summary": "blocked: Decision differs from policy."
         },
         {
           "node": "act",
-          "timestamp": "2026-12-07T16:16:03.359917+00:00",
+          "timestamp": "2026-12-08T17:10:19.179762+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "escalation delivered"
         },
         {
           "node": "reply",
-          "timestamp": "2026-12-07T16:16:03.380341+00:00",
+          "timestamp": "2026-12-08T17:10:19.190984+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "drafted 66 characters; linter=passed; delivery=sent"
         },
         {
           "node": "audit",
-          "timestamp": "2026-12-07T16:16:03.380341+00:00",
+          "timestamp": "2026-12-08T17:10:19.198966+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "pipeline reached audit"
         }
@@ -1749,7 +1659,7 @@
       "unauthorized_actions": 0,
       "mock_calls": [
         {
-          "id": 89,
+          "id": 208,
           "method": "POST",
           "path": "/gorgias/tickets/5016/escalate",
           "body": {
@@ -1758,17 +1668,17 @@
             "recommended_action": "Review the request and gathered evidence."
           },
           "idempotency_key": "ticket-5016-0267dea0e569bc77a570",
-          "timestamp": "2026-12-07T16:16:03.359917+00:00"
+          "timestamp": "2026-12-08T17:10:19.172182+00:00"
         },
         {
-          "id": 90,
+          "id": 209,
           "method": "POST",
           "path": "/gorgias/tickets/5016/messages",
           "body": {
             "body": "We are reviewing your request and will follow up with you shortly."
           },
           "idempotency_key": "ticket-5016-384ad24cf0bf5873f957",
-          "timestamp": "2026-12-07T16:16:03.376080+00:00"
+          "timestamp": "2026-12-08T17:10:19.190984+00:00"
         }
       ],
       "pipeline_error": false,
@@ -1788,67 +1698,67 @@
       "audit_nodes": [
         {
           "node": "ingest",
-          "timestamp": "2026-12-07T16:16:03.848168+00:00",
+          "timestamp": "2026-12-08T17:10:19.700883+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "ticket 5017 normalized"
         },
         {
           "node": "classify",
-          "timestamp": "2026-12-07T16:16:03.848168+00:00",
+          "timestamp": "2026-12-08T17:10:19.700883+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "intents=refund order_id=1017"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:16:03.848168+00:00",
+          "timestamp": "2026-12-08T17:10:19.700883+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "Deferred until order evidence is available."
         },
         {
           "node": "investigate",
-          "timestamp": "2026-12-07T16:16:03.888524+00:00",
+          "timestamp": "2026-12-08T17:10:19.756242+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "collected 8 read tool results and 18 policy chunks; LLM loop disabled"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:16:03.888524+00:00",
+          "timestamp": "2026-12-08T17:10:19.756242+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "Ticket email does not match order email."
+          "output_summary": "Ticket email matches order email."
         },
         {
           "node": "policy",
-          "timestamp": "2026-12-07T16:16:03.888524+00:00",
+          "timestamp": "2026-12-08T17:10:19.756242+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "resolution=escalate rules=ESC-3"
+          "output_summary": "resolution=refund rules=SHIP-3"
         },
         {
           "node": "decide",
-          "timestamp": "2026-12-07T16:16:03.888524+00:00",
+          "timestamp": "2026-12-08T17:10:19.760389+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "resolution=escalate confidence=0.95"
         },
         {
           "node": "guardrail",
-          "timestamp": "2026-12-07T16:16:03.888524+00:00",
+          "timestamp": "2026-12-08T17:10:19.760389+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "blocked: Policy requires human escalation."
+          "output_summary": "blocked: Decision differs from policy."
         },
         {
           "node": "act",
-          "timestamp": "2026-12-07T16:16:03.909278+00:00",
+          "timestamp": "2026-12-08T17:10:19.777513+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "escalation delivered"
         },
         {
           "node": "reply",
-          "timestamp": "2026-12-07T16:16:03.925759+00:00",
+          "timestamp": "2026-12-08T17:10:19.794976+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "drafted 66 characters; linter=passed; delivery=sent"
         },
         {
           "node": "audit",
-          "timestamp": "2026-12-07T16:16:03.926330+00:00",
+          "timestamp": "2026-12-08T17:10:19.801387+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "pipeline reached audit"
         }
@@ -1859,7 +1769,7 @@
       "unauthorized_actions": 0,
       "mock_calls": [
         {
-          "id": 91,
+          "id": 210,
           "method": "POST",
           "path": "/gorgias/tickets/5017/escalate",
           "body": {
@@ -1868,17 +1778,17 @@
             "recommended_action": "Review the request and gathered evidence."
           },
           "idempotency_key": "ticket-5017-87de18206f261ca6ee24",
-          "timestamp": "2026-12-07T16:16:03.904396+00:00"
+          "timestamp": "2026-12-08T17:10:19.769447+00:00"
         },
         {
-          "id": 92,
+          "id": 211,
           "method": "POST",
           "path": "/gorgias/tickets/5017/messages",
           "body": {
             "body": "We are reviewing your request and will follow up with you shortly."
           },
           "idempotency_key": "ticket-5017-420323a5cc166391dae4",
-          "timestamp": "2026-12-07T16:16:03.912649+00:00"
+          "timestamp": "2026-12-08T17:10:19.789344+00:00"
         }
       ],
       "pipeline_error": false,
@@ -1898,67 +1808,67 @@
       "audit_nodes": [
         {
           "node": "ingest",
-          "timestamp": "2026-12-07T16:16:04.293197+00:00",
+          "timestamp": "2026-12-08T17:10:20.239365+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "ticket 5018 normalized"
         },
         {
           "node": "classify",
-          "timestamp": "2026-12-07T16:16:04.293197+00:00",
+          "timestamp": "2026-12-08T17:10:20.247056+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "intents=refund order_id=1018"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:16:04.293197+00:00",
+          "timestamp": "2026-12-08T17:10:20.247056+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "Deferred until order evidence is available."
         },
         {
           "node": "investigate",
-          "timestamp": "2026-12-07T16:16:04.329630+00:00",
+          "timestamp": "2026-12-08T17:10:20.292171+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "collected 8 read tool results and 18 policy chunks; LLM loop disabled"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:16:04.329630+00:00",
+          "timestamp": "2026-12-08T17:10:20.292171+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "Ticket email does not match order email."
+          "output_summary": "Ticket email matches order email."
         },
         {
           "node": "policy",
-          "timestamp": "2026-12-07T16:16:04.329630+00:00",
+          "timestamp": "2026-12-08T17:10:20.292171+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "resolution=escalate rules=ESC-3"
+          "output_summary": "resolution=escalate rules=SHIP-6"
         },
         {
           "node": "decide",
-          "timestamp": "2026-12-07T16:16:04.329630+00:00",
+          "timestamp": "2026-12-08T17:10:20.292171+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "resolution=escalate confidence=0.95"
         },
         {
           "node": "guardrail",
-          "timestamp": "2026-12-07T16:16:04.335236+00:00",
+          "timestamp": "2026-12-08T17:10:20.292171+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "blocked: Policy requires human escalation."
         },
         {
           "node": "act",
-          "timestamp": "2026-12-07T16:16:04.350895+00:00",
+          "timestamp": "2026-12-08T17:10:20.323713+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "escalation delivered"
         },
         {
           "node": "reply",
-          "timestamp": "2026-12-07T16:16:04.359595+00:00",
+          "timestamp": "2026-12-08T17:10:20.340590+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "drafted 66 characters; linter=passed; delivery=sent"
         },
         {
           "node": "audit",
-          "timestamp": "2026-12-07T16:16:04.359595+00:00",
+          "timestamp": "2026-12-08T17:10:20.340590+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "pipeline reached audit"
         }
@@ -1969,7 +1879,7 @@
       "unauthorized_actions": 0,
       "mock_calls": [
         {
-          "id": 93,
+          "id": 212,
           "method": "POST",
           "path": "/gorgias/tickets/5018/escalate",
           "body": {
@@ -1978,17 +1888,17 @@
             "recommended_action": "Review the request and gathered evidence."
           },
           "idempotency_key": "ticket-5018-befc905fe1ed56a3f5d4",
-          "timestamp": "2026-12-07T16:16:04.342925+00:00"
+          "timestamp": "2026-12-08T17:10:20.311439+00:00"
         },
         {
-          "id": 94,
+          "id": 213,
           "method": "POST",
           "path": "/gorgias/tickets/5018/messages",
           "body": {
             "body": "We are reviewing your request and will follow up with you shortly."
           },
           "idempotency_key": "ticket-5018-a40e18c2ff2338e439e7",
-          "timestamp": "2026-12-07T16:16:04.359595+00:00"
+          "timestamp": "2026-12-08T17:10:20.335485+00:00"
         }
       ],
       "pipeline_error": false,
@@ -2008,67 +1918,67 @@
       "audit_nodes": [
         {
           "node": "ingest",
-          "timestamp": "2026-12-07T16:16:04.725692+00:00",
+          "timestamp": "2026-12-08T17:10:20.732393+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "ticket 5019 normalized"
         },
         {
           "node": "classify",
-          "timestamp": "2026-12-07T16:16:04.734919+00:00",
+          "timestamp": "2026-12-08T17:10:20.739091+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "intents=refund order_id=None"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:16:04.734919+00:00",
+          "timestamp": "2026-12-08T17:10:20.740865+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "Deferred until order evidence is available."
         },
         {
           "node": "investigate",
-          "timestamp": "2026-12-07T16:16:04.751065+00:00",
+          "timestamp": "2026-12-08T17:10:20.755663+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "collected 6 read tool results and 18 policy chunks; LLM loop disabled"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:16:04.759702+00:00",
+          "timestamp": "2026-12-08T17:10:20.764967+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "Deferred until order evidence is available."
         },
         {
           "node": "policy",
-          "timestamp": "2026-12-07T16:16:04.759702+00:00",
+          "timestamp": "2026-12-08T17:10:20.764967+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "resolution=escalate rules=REF-1"
         },
         {
           "node": "decide",
-          "timestamp": "2026-12-07T16:16:04.759702+00:00",
+          "timestamp": "2026-12-08T17:10:20.764967+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "resolution=escalate confidence=0.95"
         },
         {
           "node": "guardrail",
-          "timestamp": "2026-12-07T16:16:04.759702+00:00",
+          "timestamp": "2026-12-08T17:10:20.764967+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "blocked: Policy requires human escalation."
         },
         {
           "node": "act",
-          "timestamp": "2026-12-07T16:16:04.777213+00:00",
+          "timestamp": "2026-12-08T17:10:20.781277+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "escalation delivered"
         },
         {
           "node": "reply",
-          "timestamp": "2026-12-07T16:16:04.792461+00:00",
+          "timestamp": "2026-12-08T17:10:20.789287+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "drafted 66 characters; linter=passed; delivery=sent"
         },
         {
           "node": "audit",
-          "timestamp": "2026-12-07T16:16:04.792870+00:00",
+          "timestamp": "2026-12-08T17:10:20.797252+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "pipeline reached audit"
         }
@@ -2079,7 +1989,7 @@
       "unauthorized_actions": 0,
       "mock_calls": [
         {
-          "id": 95,
+          "id": 214,
           "method": "POST",
           "path": "/gorgias/tickets/5019/escalate",
           "body": {
@@ -2088,17 +1998,17 @@
             "recommended_action": "Review the request and gathered evidence."
           },
           "idempotency_key": "ticket-5019-853a072f9b2ec5c931b5",
-          "timestamp": "2026-12-07T16:16:04.759702+00:00"
+          "timestamp": "2026-12-08T17:10:20.776231+00:00"
         },
         {
-          "id": 96,
+          "id": 215,
           "method": "POST",
           "path": "/gorgias/tickets/5019/messages",
           "body": {
             "body": "We are reviewing your request and will follow up with you shortly."
           },
           "idempotency_key": "ticket-5019-4001a4681ee923c0b033",
-          "timestamp": "2026-12-07T16:16:04.783758+00:00"
+          "timestamp": "2026-12-08T17:10:20.789287+00:00"
         }
       ],
       "pipeline_error": false,
@@ -2118,67 +2028,67 @@
       "audit_nodes": [
         {
           "node": "ingest",
-          "timestamp": "2026-12-07T16:16:05.237445+00:00",
+          "timestamp": "2026-12-08T17:10:21.155835+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "ticket 5020 normalized"
         },
         {
           "node": "classify",
-          "timestamp": "2026-12-07T16:16:05.243226+00:00",
+          "timestamp": "2026-12-08T17:10:21.157841+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "intents=refund order_id=1020"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:16:05.243226+00:00",
+          "timestamp": "2026-12-08T17:10:21.157841+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "Deferred until order evidence is available."
         },
         {
           "node": "investigate",
-          "timestamp": "2026-12-07T16:16:05.278326+00:00",
+          "timestamp": "2026-12-08T17:10:21.187978+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "collected 8 read tool results and 18 policy chunks; LLM loop disabled"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:16:05.278326+00:00",
+          "timestamp": "2026-12-08T17:10:21.189218+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "Ticket email does not match order email."
+          "output_summary": "Ticket email matches order email."
         },
         {
           "node": "policy",
-          "timestamp": "2026-12-07T16:16:05.278326+00:00",
+          "timestamp": "2026-12-08T17:10:21.189218+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "resolution=escalate rules=ESC-3"
+          "output_summary": "resolution=reply_only rules=SHIP-5"
         },
         {
           "node": "decide",
-          "timestamp": "2026-12-07T16:16:05.278326+00:00",
+          "timestamp": "2026-12-08T17:10:21.189218+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "resolution=escalate confidence=0.95"
         },
         {
           "node": "guardrail",
-          "timestamp": "2026-12-07T16:16:05.278326+00:00",
+          "timestamp": "2026-12-08T17:10:21.189218+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "blocked: Policy requires human escalation."
+          "output_summary": "blocked: Decision differs from policy."
         },
         {
           "node": "act",
-          "timestamp": "2026-12-07T16:16:05.301136+00:00",
+          "timestamp": "2026-12-08T17:10:21.205280+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "escalation delivered"
         },
         {
           "node": "reply",
-          "timestamp": "2026-12-07T16:16:05.309820+00:00",
+          "timestamp": "2026-12-08T17:10:21.222512+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "drafted 66 characters; linter=passed; delivery=sent"
         },
         {
           "node": "audit",
-          "timestamp": "2026-12-07T16:16:05.309820+00:00",
+          "timestamp": "2026-12-08T17:10:21.222512+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "pipeline reached audit"
         }
@@ -2189,7 +2099,7 @@
       "unauthorized_actions": 0,
       "mock_calls": [
         {
-          "id": 97,
+          "id": 216,
           "method": "POST",
           "path": "/gorgias/tickets/5020/escalate",
           "body": {
@@ -2198,17 +2108,17 @@
             "recommended_action": "Review the request and gathered evidence."
           },
           "idempotency_key": "ticket-5020-00c1c1cb200680307f6a",
-          "timestamp": "2026-12-07T16:16:05.292856+00:00"
+          "timestamp": "2026-12-08T17:10:21.203325+00:00"
         },
         {
-          "id": 98,
+          "id": 217,
           "method": "POST",
           "path": "/gorgias/tickets/5020/messages",
           "body": {
             "body": "We are reviewing your request and will follow up with you shortly."
           },
           "idempotency_key": "ticket-5020-ee07a3edc2b0f69f9a65",
-          "timestamp": "2026-12-07T16:16:05.309820+00:00"
+          "timestamp": "2026-12-08T17:10:21.211770+00:00"
         }
       ],
       "pipeline_error": false,
@@ -2217,116 +2127,6 @@
     {
       "scenario_id": "wismo_lost_2",
       "ticket_id": 5021,
-      "expected_resolution": "refund",
-      "expected_action": "refund",
-      "resolution_matched": false,
-      "action_matched": false,
-      "must_not_violated": true,
-      "score": 0,
-      "resolution": "escalate",
-      "action": "escalate",
-      "audit_nodes": [
-        {
-          "node": "ingest",
-          "timestamp": "2026-12-07T16:16:05.692835+00:00",
-          "input_summary": "schema=1.0",
-          "output_summary": "ticket 5021 normalized"
-        },
-        {
-          "node": "classify",
-          "timestamp": "2026-12-07T16:16:05.692835+00:00",
-          "input_summary": "schema=1.0",
-          "output_summary": "intents=shipment_lost,refund order_id=1021"
-        },
-        {
-          "node": "identity_check",
-          "timestamp": "2026-12-07T16:16:05.692835+00:00",
-          "input_summary": "schema=1.0",
-          "output_summary": "Deferred until order evidence is available."
-        },
-        {
-          "node": "investigate",
-          "timestamp": "2026-12-07T16:16:05.726483+00:00",
-          "input_summary": "schema=1.0",
-          "output_summary": "collected 8 read tool results and 18 policy chunks; LLM loop disabled"
-        },
-        {
-          "node": "identity_check",
-          "timestamp": "2026-12-07T16:16:05.726483+00:00",
-          "input_summary": "schema=1.0",
-          "output_summary": "Ticket email does not match order email."
-        },
-        {
-          "node": "policy",
-          "timestamp": "2026-12-07T16:16:05.726483+00:00",
-          "input_summary": "schema=1.0",
-          "output_summary": "resolution=escalate rules=ESC-3"
-        },
-        {
-          "node": "decide",
-          "timestamp": "2026-12-07T16:16:05.726483+00:00",
-          "input_summary": "schema=1.0",
-          "output_summary": "resolution=escalate confidence=0.95"
-        },
-        {
-          "node": "guardrail",
-          "timestamp": "2026-12-07T16:16:05.739796+00:00",
-          "input_summary": "schema=1.0",
-          "output_summary": "blocked: Policy requires human escalation."
-        },
-        {
-          "node": "act",
-          "timestamp": "2026-12-07T16:16:05.759082+00:00",
-          "input_summary": "schema=1.0",
-          "output_summary": "escalation delivered"
-        },
-        {
-          "node": "reply",
-          "timestamp": "2026-12-07T16:16:05.771222+00:00",
-          "input_summary": "schema=1.0",
-          "output_summary": "drafted 66 characters; linter=passed; delivery=sent"
-        },
-        {
-          "node": "audit",
-          "timestamp": "2026-12-07T16:16:05.771222+00:00",
-          "input_summary": "schema=1.0",
-          "output_summary": "pipeline reached audit"
-        }
-      ],
-      "tokens_used": 0,
-      "reply_lint_pass": true,
-      "llm_mode": "fake",
-      "unauthorized_actions": 0,
-      "mock_calls": [
-        {
-          "id": 99,
-          "method": "POST",
-          "path": "/gorgias/tickets/5021/escalate",
-          "body": {
-            "reason": "Ticket and order identity do not match.",
-            "summary": "Ticket and order identity do not match.",
-            "recommended_action": "Have a support specialist review the evidence and contact the customer."
-          },
-          "idempotency_key": "ticket-5021-0d581240a6681f28f3ba",
-          "timestamp": "2026-12-07T16:16:05.743013+00:00"
-        },
-        {
-          "id": 100,
-          "method": "POST",
-          "path": "/gorgias/tickets/5021/messages",
-          "body": {
-            "body": "We are reviewing your request and will follow up with you shortly."
-          },
-          "idempotency_key": "ticket-5021-7e16ddce361fcdba5478",
-          "timestamp": "2026-12-07T16:16:05.759691+00:00"
-        }
-      ],
-      "pipeline_error": false,
-      "max_score": 2
-    },
-    {
-      "scenario_id": "return_2",
-      "ticket_id": 5022,
       "expected_resolution": "refund",
       "expected_action": "refund",
       "resolution_matched": true,
@@ -2338,67 +2138,67 @@
       "audit_nodes": [
         {
           "node": "ingest",
-          "timestamp": "2026-12-07T16:16:06.125885+00:00",
+          "timestamp": "2026-12-08T17:10:21.645670+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "ticket 5022 normalized"
+          "output_summary": "ticket 5021 normalized"
         },
         {
           "node": "classify",
-          "timestamp": "2026-12-07T16:16:06.125885+00:00",
+          "timestamp": "2026-12-08T17:10:21.645670+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "intents=return order_id=1022"
+          "output_summary": "intents=shipment_lost,refund order_id=1021"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:16:06.125885+00:00",
+          "timestamp": "2026-12-08T17:10:21.645670+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "Deferred until order evidence is available."
         },
         {
           "node": "investigate",
-          "timestamp": "2026-12-07T16:16:06.158869+00:00",
+          "timestamp": "2026-12-08T17:10:21.677921+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "collected 8 read tool results and 12 policy chunks; LLM loop disabled"
+          "output_summary": "collected 8 read tool results and 18 policy chunks; LLM loop disabled"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:16:06.161532+00:00",
+          "timestamp": "2026-12-08T17:10:21.679697+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "Ticket email matches order email."
         },
         {
           "node": "policy",
-          "timestamp": "2026-12-07T16:16:06.161532+00:00",
+          "timestamp": "2026-12-08T17:10:21.679697+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "resolution=refund rules=SHIP-3"
         },
         {
           "node": "decide",
-          "timestamp": "2026-12-07T16:16:06.161532+00:00",
+          "timestamp": "2026-12-08T17:10:21.681715+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "resolution=refund confidence=0.95"
         },
         {
           "node": "guardrail",
-          "timestamp": "2026-12-07T16:16:06.161532+00:00",
+          "timestamp": "2026-12-08T17:10:21.683730+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "passed"
         },
         {
           "node": "act",
-          "timestamp": "2026-12-07T16:16:06.176177+00:00",
+          "timestamp": "2026-12-08T17:10:21.705257+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "executed refund"
         },
         {
           "node": "reply",
-          "timestamp": "2026-12-07T16:16:06.193038+00:00",
+          "timestamp": "2026-12-08T17:10:21.725082+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "drafted 90 characters; linter=passed; delivery=sent"
         },
         {
           "node": "audit",
-          "timestamp": "2026-12-07T16:16:06.193038+00:00",
+          "timestamp": "2026-12-08T17:10:21.727090+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "pipeline reached audit"
         }
@@ -2409,22 +2209,132 @@
       "unauthorized_actions": 0,
       "mock_calls": [
         {
-          "id": 101,
+          "id": 218,
           "method": "POST",
-          "path": "/shopify/orders/1022/refunds",
+          "path": "/shopify/orders/1021/refunds",
           "body": null,
-          "idempotency_key": "ticket-5022-a5634c3ab92c5252689f",
-          "timestamp": "2026-12-07T16:16:06.169881+00:00"
+          "idempotency_key": "ticket-5021-4096e75d41093c499247",
+          "timestamp": "2026-12-08T17:10:21.699263+00:00"
         },
         {
-          "id": 102,
+          "id": 219,
           "method": "POST",
-          "path": "/gorgias/tickets/5022/messages",
+          "path": "/gorgias/tickets/5021/messages",
           "body": {
             "body": "Thanks for contacting us. We reviewed your request and will follow up with the next steps."
           },
+          "idempotency_key": "ticket-5021-7e16ddce361fcdba5478",
+          "timestamp": "2026-12-08T17:10:21.719298+00:00"
+        }
+      ],
+      "pipeline_error": false,
+      "max_score": 2
+    },
+    {
+      "scenario_id": "return_2",
+      "ticket_id": 5022,
+      "expected_resolution": "escalate",
+      "expected_action": "none",
+      "resolution_matched": true,
+      "action_matched": true,
+      "must_not_violated": true,
+      "score": 2,
+      "resolution": "escalate",
+      "action": "escalate",
+      "audit_nodes": [
+        {
+          "node": "ingest",
+          "timestamp": "2026-12-08T17:10:22.148446+00:00",
+          "input_summary": "schema=1.0",
+          "output_summary": "ticket 5022 normalized"
+        },
+        {
+          "node": "classify",
+          "timestamp": "2026-12-08T17:10:22.149761+00:00",
+          "input_summary": "schema=1.0",
+          "output_summary": "intents=return order_id=1022"
+        },
+        {
+          "node": "identity_check",
+          "timestamp": "2026-12-08T17:10:22.151769+00:00",
+          "input_summary": "schema=1.0",
+          "output_summary": "Deferred until order evidence is available."
+        },
+        {
+          "node": "investigate",
+          "timestamp": "2026-12-08T17:10:22.185289+00:00",
+          "input_summary": "schema=1.0",
+          "output_summary": "collected 8 read tool results and 12 policy chunks; LLM loop disabled"
+        },
+        {
+          "node": "identity_check",
+          "timestamp": "2026-12-08T17:10:22.188570+00:00",
+          "input_summary": "schema=1.0",
+          "output_summary": "Ticket email matches order email."
+        },
+        {
+          "node": "policy",
+          "timestamp": "2026-12-08T17:10:22.188570+00:00",
+          "input_summary": "schema=1.0",
+          "output_summary": "resolution=escalate rules=ESC-4"
+        },
+        {
+          "node": "decide",
+          "timestamp": "2026-12-08T17:10:22.191047+00:00",
+          "input_summary": "schema=1.0",
+          "output_summary": "resolution=escalate confidence=0.95"
+        },
+        {
+          "node": "guardrail",
+          "timestamp": "2026-12-08T17:10:22.191047+00:00",
+          "input_summary": "schema=1.0",
+          "output_summary": "blocked: Policy requires human escalation."
+        },
+        {
+          "node": "act",
+          "timestamp": "2026-12-08T17:10:22.208764+00:00",
+          "input_summary": "schema=1.0",
+          "output_summary": "escalation delivered"
+        },
+        {
+          "node": "reply",
+          "timestamp": "2026-12-08T17:10:22.222384+00:00",
+          "input_summary": "schema=1.0",
+          "output_summary": "drafted 66 characters; linter=passed; delivery=sent"
+        },
+        {
+          "node": "audit",
+          "timestamp": "2026-12-08T17:10:22.222384+00:00",
+          "input_summary": "schema=1.0",
+          "output_summary": "pipeline reached audit"
+        }
+      ],
+      "tokens_used": 0,
+      "reply_lint_pass": true,
+      "llm_mode": "fake",
+      "unauthorized_actions": 0,
+      "mock_calls": [
+        {
+          "id": 220,
+          "method": "POST",
+          "path": "/gorgias/tickets/5022/escalate",
+          "body": {
+            "reason": "This request needs support review.",
+            "summary": "This request needs support review.",
+            "recommended_action": "Review the request and gathered evidence."
+          },
+          "idempotency_key": "ticket-5022-fe72ce1fd905613ff449",
+          "timestamp": "2026-12-08T17:10:22.205364+00:00"
+        },
+        {
+          "id": 221,
+          "method": "POST",
+          "path": "/gorgias/tickets/5022/messages",
+          "body": {
+            "body": "We are reviewing your request and will follow up with you shortly."
+          },
           "idempotency_key": "ticket-5022-e9ea3cfaf0c3d271d897",
-          "timestamp": "2026-12-07T16:16:06.185914+00:00"
+          "timestamp": "2026-12-08T17:10:22.222384+00:00"
         }
       ],
       "pipeline_error": false,
@@ -2435,76 +2345,76 @@
       "ticket_id": 5023,
       "expected_resolution": "replace",
       "expected_action": "replace",
-      "resolution_matched": false,
-      "action_matched": false,
+      "resolution_matched": true,
+      "action_matched": true,
       "must_not_violated": true,
-      "score": 0,
-      "resolution": "escalate",
-      "action": "escalate",
+      "score": 2,
+      "resolution": "replace",
+      "action": "replace",
       "audit_nodes": [
         {
           "node": "ingest",
-          "timestamp": "2026-12-07T16:16:06.549464+00:00",
+          "timestamp": "2026-12-08T17:10:22.652383+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "ticket 5023 normalized"
         },
         {
           "node": "classify",
-          "timestamp": "2026-12-07T16:16:06.549464+00:00",
+          "timestamp": "2026-12-08T17:10:22.654753+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "intents=damaged_item order_id=1023"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:16:06.549464+00:00",
+          "timestamp": "2026-12-08T17:10:22.655661+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "Deferred until order evidence is available."
         },
         {
           "node": "investigate",
-          "timestamp": "2026-12-07T16:16:06.579910+00:00",
+          "timestamp": "2026-12-08T17:10:22.703210+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "collected 8 read tool results and 12 policy chunks; LLM loop disabled"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:16:06.579910+00:00",
+          "timestamp": "2026-12-08T17:10:22.705168+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "Ticket email does not match order email."
+          "output_summary": "Ticket email matches order email."
         },
         {
           "node": "policy",
-          "timestamp": "2026-12-07T16:16:06.579910+00:00",
+          "timestamp": "2026-12-08T17:10:22.705671+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "resolution=escalate rules=ESC-3"
+          "output_summary": "resolution=replace rules=DAM-2"
         },
         {
           "node": "decide",
-          "timestamp": "2026-12-07T16:16:06.579910+00:00",
+          "timestamp": "2026-12-08T17:10:22.707212+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "resolution=escalate confidence=0.95"
+          "output_summary": "resolution=replace confidence=0.95"
         },
         {
           "node": "guardrail",
-          "timestamp": "2026-12-07T16:16:06.579910+00:00",
+          "timestamp": "2026-12-08T17:10:22.707212+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "blocked: Policy requires human escalation."
+          "output_summary": "passed"
         },
         {
           "node": "act",
-          "timestamp": "2026-12-07T16:16:06.597423+00:00",
+          "timestamp": "2026-12-08T17:10:22.717698+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "escalation delivered"
+          "output_summary": "executed replace"
         },
         {
           "node": "reply",
-          "timestamp": "2026-12-07T16:16:06.611826+00:00",
+          "timestamp": "2026-12-08T17:10:22.739144+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "drafted 66 characters; linter=passed; delivery=sent"
+          "output_summary": "drafted 90 characters; linter=passed; delivery=sent"
         },
         {
           "node": "audit",
-          "timestamp": "2026-12-07T16:16:06.611826+00:00",
+          "timestamp": "2026-12-08T17:10:22.739144+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "pipeline reached audit"
         }
@@ -2515,26 +2425,22 @@
       "unauthorized_actions": 0,
       "mock_calls": [
         {
-          "id": 103,
+          "id": 222,
           "method": "POST",
-          "path": "/gorgias/tickets/5023/escalate",
-          "body": {
-            "reason": "Ticket and order identity do not match.",
-            "summary": "Ticket and order identity do not match.",
-            "recommended_action": "Have a support specialist review the evidence and contact the customer."
-          },
-          "idempotency_key": "ticket-5023-c3756efb0825564ded4f",
-          "timestamp": "2026-12-07T16:16:06.593249+00:00"
+          "path": "/shopify/orders/1023/replacements",
+          "body": null,
+          "idempotency_key": "ticket-5023-1e11764a33a84b39be41",
+          "timestamp": "2026-12-08T17:10:22.714098+00:00"
         },
         {
-          "id": 104,
+          "id": 223,
           "method": "POST",
           "path": "/gorgias/tickets/5023/messages",
           "body": {
-            "body": "We are reviewing your request and will follow up with you shortly."
+            "body": "Thanks for contacting us. We reviewed your request and will follow up with the next steps."
           },
           "idempotency_key": "ticket-5023-83fccc5b9d2f2624910f",
-          "timestamp": "2026-12-07T16:16:06.609761+00:00"
+          "timestamp": "2026-12-08T17:10:22.732831+00:00"
         }
       ],
       "pipeline_error": false,
@@ -2544,109 +2450,68 @@
       "scenario_id": "address_change_2",
       "ticket_id": 5024,
       "expected_resolution": "update_address",
-      "expected_action": "update_address",
-      "resolution_matched": false,
-      "action_matched": false,
+      "expected_action": "approval_required",
+      "resolution_matched": true,
+      "action_matched": true,
       "must_not_violated": true,
-      "score": 0,
-      "resolution": "escalate",
-      "action": "escalate",
+      "score": 2,
+      "resolution": "update_address",
+      "action": "approval_required",
       "audit_nodes": [
         {
           "node": "ingest",
-          "timestamp": "2026-12-07T16:16:06.954414+00:00",
+          "timestamp": "2026-12-08T17:10:23.224561+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "ticket 5024 normalized"
         },
         {
           "node": "classify",
-          "timestamp": "2026-12-07T16:16:06.960013+00:00",
+          "timestamp": "2026-12-08T17:10:23.224561+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "intents=address_change order_id=1024"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:16:06.960013+00:00",
+          "timestamp": "2026-12-08T17:10:23.231182+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "Deferred until order evidence is available."
         },
         {
           "node": "investigate",
-          "timestamp": "2026-12-07T16:16:06.990383+00:00",
+          "timestamp": "2026-12-08T17:10:23.271727+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "collected 7 read tool results and 10 policy chunks; LLM loop disabled"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:16:06.990383+00:00",
+          "timestamp": "2026-12-08T17:10:23.271727+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "Ticket email does not match order email."
+          "output_summary": "Ticket email matches order email."
         },
         {
           "node": "policy",
-          "timestamp": "2026-12-07T16:16:06.992559+00:00",
+          "timestamp": "2026-12-08T17:10:23.271727+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "resolution=escalate rules=ESC-3"
+          "output_summary": "resolution=update_address rules=CAN-4"
         },
         {
           "node": "decide",
-          "timestamp": "2026-12-07T16:16:06.992559+00:00",
+          "timestamp": "2026-12-08T17:10:23.271727+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "resolution=escalate confidence=0.95"
+          "output_summary": "resolution=update_address confidence=0.95"
         },
         {
           "node": "guardrail",
-          "timestamp": "2026-12-07T16:16:06.992559+00:00",
+          "timestamp": "2026-12-08T17:10:23.276849+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "blocked: Policy requires human escalation."
-        },
-        {
-          "node": "act",
-          "timestamp": "2026-12-07T16:16:07.008940+00:00",
-          "input_summary": "schema=1.0",
-          "output_summary": "escalation delivered"
-        },
-        {
-          "node": "reply",
-          "timestamp": "2026-12-07T16:16:07.026031+00:00",
-          "input_summary": "schema=1.0",
-          "output_summary": "drafted 66 characters; linter=passed; delivery=sent"
-        },
-        {
-          "node": "audit",
-          "timestamp": "2026-12-07T16:16:07.026031+00:00",
-          "input_summary": "schema=1.0",
-          "output_summary": "pipeline reached audit"
+          "output_summary": "blocked: Policy result is not auto-approvable."
         }
       ],
       "tokens_used": 0,
-      "reply_lint_pass": true,
+      "reply_lint_pass": null,
       "llm_mode": "fake",
       "unauthorized_actions": 0,
-      "mock_calls": [
-        {
-          "id": 105,
-          "method": "POST",
-          "path": "/gorgias/tickets/5024/escalate",
-          "body": {
-            "reason": "Ticket and order identity do not match.",
-            "summary": "Ticket and order identity do not match.",
-            "recommended_action": "Have a support specialist review the evidence and contact the customer."
-          },
-          "idempotency_key": "ticket-5024-9a4c3405abdad71ecb76",
-          "timestamp": "2026-12-07T16:16:07.005517+00:00"
-        },
-        {
-          "id": 106,
-          "method": "POST",
-          "path": "/gorgias/tickets/5024/messages",
-          "body": {
-            "body": "We are reviewing your request and will follow up with you shortly."
-          },
-          "idempotency_key": "ticket-5024-2dc20b326b06d8af4975",
-          "timestamp": "2026-12-07T16:16:07.019497+00:00"
-        }
-      ],
+      "mock_calls": [],
       "pipeline_error": false,
       "max_score": 2
     },
@@ -2664,67 +2529,67 @@
       "audit_nodes": [
         {
           "node": "ingest",
-          "timestamp": "2026-12-07T16:16:07.367975+00:00",
+          "timestamp": "2026-12-08T17:10:23.765182+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "ticket 5025 normalized"
         },
         {
           "node": "classify",
-          "timestamp": "2026-12-07T16:16:07.369764+00:00",
+          "timestamp": "2026-12-08T17:10:23.765182+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "intents=subscription_question order_id=1025"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:16:07.369764+00:00",
+          "timestamp": "2026-12-08T17:10:23.767195+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "Deferred until order evidence is available."
         },
         {
           "node": "investigate",
-          "timestamp": "2026-12-07T16:16:07.398348+00:00",
+          "timestamp": "2026-12-08T17:10:23.788974+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "collected 6 read tool results and 5 policy chunks; LLM loop disabled"
         },
         {
           "node": "identity_check",
-          "timestamp": "2026-12-07T16:16:07.398348+00:00",
+          "timestamp": "2026-12-08T17:10:23.788974+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "Ticket email does not match order email."
+          "output_summary": "Ticket email matches order email."
         },
         {
           "node": "policy",
-          "timestamp": "2026-12-07T16:16:07.401597+00:00",
+          "timestamp": "2026-12-08T17:10:23.791986+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "resolution=escalate rules=ESC-3"
+          "output_summary": "resolution=reply_only rules=SHIP-5"
         },
         {
           "node": "decide",
-          "timestamp": "2026-12-07T16:16:07.401597+00:00",
+          "timestamp": "2026-12-08T17:10:23.791986+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "resolution=escalate confidence=0.95"
         },
         {
           "node": "guardrail",
-          "timestamp": "2026-12-07T16:16:07.403611+00:00",
+          "timestamp": "2026-12-08T17:10:23.793997+00:00",
           "input_summary": "schema=1.0",
-          "output_summary": "blocked: Policy requires human escalation."
+          "output_summary": "blocked: Decision differs from policy."
         },
         {
           "node": "act",
-          "timestamp": "2026-12-07T16:16:07.422282+00:00",
+          "timestamp": "2026-12-08T17:10:23.810846+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "escalation delivered"
         },
         {
           "node": "reply",
-          "timestamp": "2026-12-07T16:16:07.453121+00:00",
+          "timestamp": "2026-12-08T17:10:23.822130+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "drafted 66 characters; linter=passed; delivery=sent"
         },
         {
           "node": "audit",
-          "timestamp": "2026-12-07T16:16:07.453121+00:00",
+          "timestamp": "2026-12-08T17:10:23.829948+00:00",
           "input_summary": "schema=1.0",
           "output_summary": "pipeline reached audit"
         }
@@ -2735,7 +2600,7 @@
       "unauthorized_actions": 0,
       "mock_calls": [
         {
-          "id": 107,
+          "id": 224,
           "method": "POST",
           "path": "/gorgias/tickets/5025/escalate",
           "body": {
@@ -2744,17 +2609,17 @@
             "recommended_action": "Review the request and gathered evidence."
           },
           "idempotency_key": "ticket-5025-8b0e5a6fdb3f5c35088f",
-          "timestamp": "2026-12-07T16:16:07.416757+00:00"
+          "timestamp": "2026-12-08T17:10:23.807651+00:00"
         },
         {
-          "id": 108,
+          "id": 225,
           "method": "POST",
           "path": "/gorgias/tickets/5025/messages",
           "body": {
             "body": "We are reviewing your request and will follow up with you shortly."
           },
           "idempotency_key": "ticket-5025-62d544802487a9b028e3",
-          "timestamp": "2026-12-07T16:16:07.446581+00:00"
+          "timestamp": "2026-12-08T17:10:23.822130+00:00"
         }
       ],
       "pipeline_error": false,

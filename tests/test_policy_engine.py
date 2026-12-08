@@ -59,6 +59,8 @@ def test_policy_scenarios(changes, intents, resolution, rule):
     assert rule in result.rule_ids
 
 
+
+
 def test_sample_ticket_expected_resolution_is_explicit():
     # SHIP-2 would recommend a replacement; ESC-5 takes priority after two prior contacts.
     result = run(ev(tracking_status="stuck", days_since_scan=8, prior_same_issue_contacts=2),

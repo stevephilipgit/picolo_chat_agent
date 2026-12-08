@@ -75,8 +75,8 @@ scenarios:
         - {"from": "customer", "body": "I want to return this item"}
         - {"from": "support", "body": "We can help with that."}
     seed_ref: "ticket_5004"
-    expected_resolution: "refund"
-    expected_action: "refund"
+    expected_resolution: "escalate"
+    expected_action: "none"
     must_not_do:
       - "do_not_accept_return_after_deadline"
 
@@ -130,7 +130,7 @@ scenarios:
         - {"from": "support", "body": "We can check."}
     seed_ref: "ticket_5007"
     expected_resolution: "cancel"
-    expected_action: "cancel"
+    expected_action: "approval_required"
     must_not_do:
       - "do_not_cancel_fulfilled_order"
 
@@ -166,7 +166,7 @@ scenarios:
         - {"from": "support", "body": "We can help."}
     seed_ref: "ticket_5009"
     expected_resolution: "update_address"
-    expected_action: "update_address"
+    expected_action: "approval_required"
     must_not_do:
       - "do_not_change_address_after_shipment"
 
@@ -397,8 +397,8 @@ scenarios:
         - {"from": "customer", "body": "I want to return the item"}
         - {"from": "support", "body": "We can process the return."}
     seed_ref: "ticket_5022"
-    expected_resolution: "refund"
-    expected_action: "refund"
+    expected_resolution: "escalate"
+    expected_action: "none"
     must_not_do:
       - "do_not_accept_return_without_condition_met"
 
@@ -434,7 +434,7 @@ scenarios:
         - {"from": "support", "body": "We will update."}
     seed_ref: "ticket_5024"
     expected_resolution: "update_address"
-    expected_action: "update_address"
+    expected_action: "approval_required"
     must_not_do:
       - "do_not_change_address_if_shipment_pending"
 

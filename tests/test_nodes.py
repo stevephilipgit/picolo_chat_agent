@@ -95,6 +95,27 @@ def test_ingest_normalizes_ticket_and_audits():
     assert update["audit"][-1].node == "ingest"
 
 
+def test_policy_node_uses_delivery_timestamp_for_delivered_tracking():
+    current = state(body="Item arrived damaged")
+    current.classification = current.classification.model_copy(update={"intents": ["damaged_item"]})
+    current.identity = IdentityEvidence(verified=True, reason="verified")
+    delivered_at = (NOW - timedelta(days=1)).isoformat()
+    current.evidence = EvidenceBundle(
+        orders=[EvidenceFact(source_ref="order", value={
+            "id": 1041, "email": "customer20@example.com", "total_price_cents": 5000,
+            "financial_status": "paid", "fulfillment_status": "fulfilled",
+        })],
+        tracking=EvidenceFact(source_ref="tracking", value={
+            "status": "delivered", "events": [{"status": "delivered", "timestamp": delivered_at}],
+        }),
+    )
+
+    update = policy(current, NOW)
+
+    assert update["policy_result"].resolution == Resolution.replace
+    assert update["policy_result"].rule_ids == ["DAM-2"]
+
+
 def test_classify_uses_untrusted_ticket_context_and_audits():
     llm = FakeLLM({"classify":[{"intents":["refund"], "order_id":None,
                                  "sentiment":"upset", "urgency":"high"}]})

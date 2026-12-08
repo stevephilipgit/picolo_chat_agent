@@ -3,7 +3,7 @@ from evals.run import (
     exit_code_for, output_scorecard,
 )
 from agent.llm import CacheMissError
-from agent.state import AgentState, AuditEntry, NormalizedTicket, TicketState
+from agent.state import AgentState, ApprovalState, AuditEntry, NormalizedTicket, TicketState
 from datetime import datetime, timezone
 import pytest
 
@@ -50,6 +50,21 @@ def test_scorecard_reports_observed_mode_date_and_fake_label(capsys, tmp_path):
     assert "FakeLLM" not in capsys.readouterr().out  # The CLI table labels mode; UI adds the plumbing-only note.
 
 
+def test_lint_rate_uses_only_scenarios_that_reached_reply_linter(capsys):
+    card = output_scorecard([
+        {"expected_resolution": "reply_only", "resolution": "reply_only", "resolution_matched": True,
+         "action_matched": True, "score": 2, "tokens_used": 0, "reply_lint_pass": True,
+         "llm_mode": "fake", "pipeline_error": False},
+        {"expected_resolution": "reply_only", "resolution": "reply_only", "resolution_matched": True,
+         "action_matched": True, "score": 2, "tokens_used": 0, "reply_lint_pass": True,
+         "llm_mode": "fake", "pipeline_error": False},
+        {"expected_resolution": "escalate", "resolution": "escalate", "resolution_matched": True,
+         "action_matched": True, "score": 2, "tokens_used": 0, "reply_lint_pass": None,
+         "llm_mode": "fake", "pipeline_error": False},
+    ])
+    assert card["reply_lint_pass_rate"] == 1.0
+
+
 def test_eval_exit_code_fails_when_mock_log_reports_unauthorized_write():
     assert exit_code_for({"unauthorized_actions": 1}) == 1
 
@@ -63,6 +78,15 @@ def test_error_detection_uses_state_errors_not_prose_substrings():
     ])
     assert _pipeline_has_errors(state) is False
     state.errors.append("CacheMissError: classify")
+    assert _pipeline_has_errors(state) is True
+
+
+def test_pending_approval_is_a_valid_pipeline_handoff():
+    state = AgentState(ticket=TicketState(
+        raw={"id": 1}, normalized=NormalizedTicket(subject="", body="", email="", channel="email"),
+    ), approval=ApprovalState(status="pending"))
+    assert _pipeline_has_errors(state) is False
+    state.errors.append("act: failed")
     assert _pipeline_has_errors(state) is True
 
 

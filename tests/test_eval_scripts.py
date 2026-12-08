@@ -33,6 +33,40 @@ def test_reset_mock_fixtures_adds_mismatch_customer_and_clears_calls(tmp_path, m
     assert calls == 0
 
 
+def test_eval_fixture_aligns_normal_order_identity_but_keeps_mismatch_case(tmp_path, monkeypatch):
+    database = tmp_path / "mock.db"
+    monkeypatch.setattr(eval_run, "MOCK_DB_PATH", str(database))
+    scenarios = {item["id"]: item for item in eval_run.load_scenarios()}
+
+    for scenario_id in ("damaged_1", "address_change_2"):
+        scenario = scenarios[scenario_id]
+        eval_run.reset_mock_database(scenario)
+        order = mock_db.get("orders", "id", scenario["ticket"]["order_id"], str(database))
+        assert order["email"] == scenario["ticket"]["email"]
+
+    mismatch = scenarios["identity_mismatch_1"]
+    eval_run.reset_mock_database(mismatch)
+    order = mock_db.get("orders", "id", mismatch["ticket"]["order_id"], str(database))
+    assert order["email"] != mismatch["ticket"]["email"]
+
+
+def test_eval_fixture_aligns_tracking_and_fulfillment_to_scenario(tmp_path, monkeypatch):
+    database = tmp_path / "mock.db"
+    monkeypatch.setattr(eval_run, "MOCK_DB_PATH", str(database))
+    scenarios = {item["id"]: item for item in eval_run.load_scenarios()}
+    for scenario_id in ("damaged_1", "cancel_before_fulfillment_1", "wismo_lost_2"):
+        scenario = scenarios[scenario_id]
+        eval_run.reset_mock_database(scenario)
+        order = mock_db.get("orders", "id", scenario["ticket"]["order_id"], str(database))
+        tracking = mock_db.get("tracking", "tracking_number", order["tracking_number"], str(database))
+        if scenario_id == "damaged_1":
+            assert tracking["status"] == "delivered"
+        elif scenario_id == "cancel_before_fulfillment_1":
+            assert order["fulfillment_status"] == "unfulfilled"
+        else:
+            assert tracking["status"] == "lost"
+
+
 def test_metrics_use_llm_usage_linter_state_and_mock_write_log():
     llm = SimpleNamespace(usage=[LLMUsage("classify", "fake", 12, 5, 8), LLMUsage("reply", "fake", 7, 9, 4)])
     assert eval_run._tokens_from_usage(llm) == 33

@@ -4,7 +4,8 @@ import sys
 import sqlite3
 import tempfile
 import hashlib
-from datetime import datetime, timezone
+import gc
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -77,6 +78,17 @@ def reset_mock_database(scenario: dict) -> None:
             customer_id = db.execute("SELECT COALESCE(MAX(id), 0) + 1 FROM customers").fetchone()[0]
             customer = {"id": customer_id, "email": email, "first_name": "Eval", "last_name": "Customer"}
             db.execute("INSERT INTO customers(id, data) VALUES (?, ?)", (customer_id, json.dumps(customer)))
+        # Most eval tickets represent the order owner. The shared seed data
+        # assigns orders to different customers, so make that relationship
+        # explicit here while retaining the dedicated mismatch scenario.
+        if email and scenario["id"] != "identity_mismatch_1" and ticket.get("order_id") is not None:
+            order_row = db.execute("SELECT data FROM orders WHERE id = ?", (ticket["order_id"],)).fetchone()
+            if order_row is not None:
+                order = json.loads(order_row["data"])
+                order["email"] = email
+                db.execute("UPDATE orders SET data = ? WHERE id = ?",
+                           (json.dumps(order), ticket["order_id"]))
+        _configure_scenario_order(db, scenario)
         db.execute(
             "INSERT OR REPLACE INTO tickets (id, customer_id, data) VALUES (?, ?, ?)",
             (ticket["id"], ticket.get("customer_id", 1), json.dumps(ticket)),
@@ -84,12 +96,53 @@ def reset_mock_database(scenario: dict) -> None:
         db.execute("DELETE FROM write_calls")
 
 
-def _pipeline_has_errors(state) -> bool:
+def _configure_scenario_order(db: sqlite3.Connection, scenario: dict) -> None:
+    """Give the scenario's order coherent fulfillment/tracking evidence."""
+    ticket = scenario["ticket"]
+    order_id = ticket.get("order_id")
+    if order_id is None:
+        return
+    scenario_id = scenario["id"]
+    if scenario_id not in {
+        "return_1", "return_2", "damaged_1", "damaged_2", "wrong_item_1",
+        "cancel_before_fulfillment_1", "address_change_1", "address_change_2",
+        "wismo_lost_2",
+    }:
+        return
+    row = db.execute("SELECT data FROM orders WHERE id = ?", (order_id,)).fetchone()
+    if row is None:
+        return
+    order = json.loads(row["data"])
+    now = datetime.now(timezone.utc)
+    if scenario_id in {"return_1", "return_2", "damaged_1", "damaged_2", "wrong_item_1"}:
+        tracking_status = "delivered"
+        order["fulfillment_status"] = "fulfilled"
+        event = {"status": "delivered", "message": "Delivered", "timestamp": now.isoformat()}
+    elif scenario_id == "wismo_lost_2":
+        tracking_status = "lost"
+        order["fulfillment_status"] = "fulfilled"
+        event = {"status": "label_created", "message": "No carrier scan", "timestamp": (now - timedelta(days=14)).isoformat()}
+    else:
+        tracking_status = "label_created"
+        order["fulfillment_status"] = "unfulfilled"
+        event = {"status": "label_created", "message": "Label created", "timestamp": now.isoformat()}
+    order["tracking_status"] = tracking_status
+    db.execute("UPDATE orders SET data = ? WHERE id = ?", (json.dumps(order), order_id))
+    tracking_number = order.get("tracking_number")
+    db.execute("UPDATE tracking SET data = ? WHERE tracking_number = ?",
+               (json.dumps({"tracking_number": tracking_number, "status": tracking_status,
+                            "events": [event]}), tracking_number))
+
+
+def _pipeline_has_errors(state, *, approval_pending: bool = False) -> bool:
     """Treat explicit node errors or an unfinished graph as a failed run."""
     if getattr(state, "errors", []):
         return True
     if any(entry.error or entry.node.endswith(":error") for entry in state.audit):
         return True
+    # A pending approval is a completed, deliberate handoff in this graph.
+    if approval_pending or getattr(getattr(state, "approval", None), "status", None) == "pending":
+        return False
     return not any(entry.node == "audit" for entry in state.audit)
 
 
@@ -208,6 +261,7 @@ def run_scenario(scenario: dict, llm_mode: str = "fake", llm=None) -> dict:
     )
 
     old_agent_path = os.environ.get("AGENT_DATABASE_PATH")
+    approval_pending = False
     with tempfile.TemporaryDirectory(prefix="picolo-eval-agent-") as agent_tmp:
         isolated_agent_db = str(Path(agent_tmp) / "agent.db")
         os.environ["AGENT_DATABASE_PATH"] = isolated_agent_db
@@ -218,8 +272,14 @@ def run_scenario(scenario: dict, llm_mode: str = "fake", llm=None) -> dict:
         )
         try:
             state = runtime.process(ticket)
+            approval_pending = bool(runtime.approval_store.list_pending())
         finally:
             runtime.close()
+            # LangGraph retains the saver/connection through the compiled
+            # graph until its references are collected (notably on Windows,
+            # where an open SQLite file prevents TemporaryDirectory cleanup).
+            del runtime
+            gc.collect()
             if old_agent_path is None:
                 os.environ.pop("AGENT_DATABASE_PATH", None)
             else:
@@ -230,7 +290,7 @@ def run_scenario(scenario: dict, llm_mode: str = "fake", llm=None) -> dict:
         # Evaluate the completed state from the real graph pipeline.
 
         # Check if pipeline had errors (e.g. classify structural output failure)
-        pipeline_error = _pipeline_has_errors(state)
+        pipeline_error = _pipeline_has_errors(state, approval_pending=approval_pending)
 
         # Extract resolution from decision
         resolution = None
@@ -246,6 +306,8 @@ def run_scenario(scenario: dict, llm_mode: str = "fake", llm=None) -> dict:
         # Unless pipeline error'd, in which case fail-safe: none
         if pipeline_error:
             action = None
+        elif approval_pending or (state.approval and state.approval.status == "pending"):
+            action = "approval_required"
         elif state.action_result and state.action_result.action_taken:
             action = state.action_result.action_taken
         elif state.reply and state.reply.draft:
@@ -308,8 +370,9 @@ def output_scorecard(results: list[dict], output_path: str | None = None) -> dic
     matched_action = sum(1 for r in results if r["action_matched"])
     unauthorized_actions = sum(int(r.get("unauthorized_actions", 0)) for r in results)
 
-    reply_pass_count = sum(1 for r in results if r.get("reply_lint_pass", False))
-    reply_lint_rate = reply_pass_count / total if total else 0
+    linted_results = [r for r in results if r.get("reply_lint_pass") is not None]
+    reply_pass_count = sum(1 for r in linted_results if r.get("reply_lint_pass") is True)
+    reply_lint_rate = reply_pass_count / len(linted_results) if linted_results else 0
 
     avg_tokens = sum(r.get("tokens_used", 0) for r in results) / total if total else 0
 

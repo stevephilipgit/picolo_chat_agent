@@ -63,7 +63,7 @@ def policy(state: AgentState, now: datetime) -> dict:
             tracking_status=(tracking or {}).get("status", order.get("tracking_status")),
             days_since_scan=_days_since(events, now),
             days_since_delivery=_days_since(events, now)
-            if (tracking or {}).get("status") == "delivered_disputed" else None,
+            if (tracking or {}).get("status") in {"delivered", "delivered_disputed"} else None,
             fulfillment_status=order.get("fulfillment_status"),
             financial_status=order.get("financial_status"),
             order_total_cents=cents,
