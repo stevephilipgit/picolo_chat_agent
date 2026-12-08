@@ -158,6 +158,58 @@ def test_return_condition_evidence():
     assert not_eligible.rule_ids == ["RET-2"]
 
 
+@pytest.mark.parametrize(("changes", "intents", "resolution", "rule"), [
+    ({"requested_refund_cents": 2500}, ["partial_refund"], Resolution.escalate, "REF-7"),
+    ({"days_since_delivery": 4, "exchange_item_unused": True,
+      "exchange_original_packaging": True, "inventory_available": True},
+     ["exchange"], Resolution.replace, "EXC-1"),
+    ({"days_since_delivery": 4, "exchange_item_unused": True,
+      "exchange_original_packaging": True, "inventory_available": False},
+     ["exchange"], Resolution.escalate, "EXC-2"),
+    ({"days_since_delivery": 4, "exchange_item_unused": True,
+      "exchange_original_packaging": True, "inventory_available": True, "gift_order": True},
+     ["exchange"], Resolution.replace, "EXC-3"),
+    ({"inventory_available": False, "days_since_delivery": 2},
+     ["damaged_item"], Resolution.escalate, "DAM-5"),
+    ({"subscription_active": True}, ["subscription_cancel"], Resolution.escalate, "SUB-3"),
+    ({"promotion_eligible": True, "promotion_applied": False},
+     ["promotion"], Resolution.reply_only, "PROM-2"),
+    ({"duplicate_charge_count": 2}, ["refund"], Resolution.escalate, "CBK-1"),
+    ({"gift_order": True, "days_since_delivery": 5, "exchange_item_unused": True,
+      "exchange_original_packaging": True, "inventory_available": True},
+     ["exchange"], Resolution.replace, "EXC-3"),
+    ({"tracking_status": "customs_delay", "days_since_scan": 5},
+     ["international_shipping"], Resolution.reply_only, "INTL-1"),
+    ({"tracking_status": "porch_theft_reported"}, ["shipping_issue"], Resolution.escalate, "SHIP-8"),
+    ({"legal_threat": True}, ["refund"], Resolution.escalate, "CBK-3"),
+    ({"product_faq_supported": True}, ["product_question"], Resolution.reply_only, "FAQ-1"),
+    ({}, ["cancel", "refund"], Resolution.escalate, "ESC-6"),
+    ({}, ["non_english"], Resolution.escalate, "INTL-3"),
+    ({"vip_tier": "gold"}, ["vip_request"], Resolution.reply_only, "VIP-1"),
+])
+def test_extended_policy_cases(changes, intents, resolution, rule):
+    result = run(ev(**changes), classify(*intents))
+    assert result.resolution == resolution
+    assert rule in result.rule_ids
+
+
+@pytest.mark.parametrize(("changes", "intents", "expected", "rule"), [
+    ({"days_since_delivery": 31, "item_unused": True, "original_packaging": True},
+     ["return"], Resolution.reply_only, "RET-1"),
+    ({"tracking_status": "customs_delay", "days_since_scan": 14},
+     ["international_shipping"], Resolution.escalate, "INTL-2"),
+    ({"promotion_eligible": None, "promotion_applied": None},
+     ["promotion"], Resolution.escalate, "PROM-3"),
+    ({"chargeback_open": True}, ["refund"], Resolution.escalate, "CBK-2"),
+    ({"vip_tier": None}, ["vip_request"], Resolution.escalate, "VIP-1"),
+    ({"subscription_active": False}, ["subscription_pause"], Resolution.reply_only, "SUB-1"),
+])
+def test_extended_policy_boundaries(changes, intents, expected, rule):
+    result = run(ev(**changes), classify(*intents))
+    assert result.resolution == expected
+    assert rule in result.rule_ids
+
+
 def test_engine_is_pure_and_idempotent():
     evidence = ev(tracking_status="stuck", days_since_scan=8)
     classification = classify("refund")
@@ -192,8 +244,9 @@ def test_policy_rule_references_exist_in_markdown():
     import re
 
     project = Path(__file__).parents[1]
-    source_ids = set(re.findall(r"\b[A-Z]{3,4}-\d+\b",
-                            (project / "agent" / "policy_engine.py").read_text(encoding="utf-8")))
+    source_ids = set()
+    for source in (project / "agent").rglob("*.py"):
+        source_ids.update(re.findall(r"\b[A-Z]{3,4}-\d+\b", source.read_text(encoding="utf-8")))
     policy_ids = set()
     for path in (project / "mock_server" / "data" / "policies").glob("*.md"):
         policy_ids.update(re.findall(r"\b[A-Z]{3,4}-\d+\b", path.read_text(encoding="utf-8")))

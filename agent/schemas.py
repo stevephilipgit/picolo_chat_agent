@@ -31,6 +31,7 @@ class Customer(BaseModel):
     email: str
     first_name: str
     last_name: str
+    vip_tier: str | None = None
 
 
 class Fulfillment(BaseModel):
@@ -53,6 +54,15 @@ class Order(BaseModel):
     tracking_number: str | None = None
     tracking_status: str | None = None
     fulfillments: list[Fulfillment] = Field(default_factory=list)
+    inventory_available: bool | None = None
+    exchange_item_unused: bool | None = None
+    exchange_original_packaging: bool | None = None
+    gift_order: bool = False
+    promotion_eligible: bool | None = None
+    promotion_applied: bool | None = None
+    duplicate_charge_count: int = 0
+    chargeback_open: bool = False
+    subscription_active: bool | None = None
 
 
 class TrackingInfo(BaseModel):

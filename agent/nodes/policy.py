@@ -41,6 +41,8 @@ def policy(state: AgentState, now: datetime) -> dict:
             identity_verified=state.identity.verified if state.identity else None,
             past_refund_count=int((customer or {}).get("refund_count", 0)),
             prior_same_issue_contacts=0,
+            requested_refund_cents=state.ticket.raw.get("requested_refund_cents"),
+            legal_threat=bool(state.ticket.raw.get("legal_threat")),
             required_unknowns=["order"],
         )
     else:
@@ -70,6 +72,19 @@ def policy(state: AgentState, now: datetime) -> dict:
             refunded_amount_cents=order.get("refunded_amount_cents"),
             past_refund_count=int((customer or {}).get("refund_count", 0)),
             prior_same_issue_contacts=prior_contacts,
+            requested_refund_cents=state.ticket.raw.get("requested_refund_cents"),
+            inventory_available=order.get("inventory_available"),
+            exchange_item_unused=order.get("exchange_item_unused"),
+            exchange_original_packaging=order.get("exchange_original_packaging"),
+            gift_order=bool(order.get("gift_order", False)),
+            promotion_eligible=order.get("promotion_eligible"),
+            promotion_applied=order.get("promotion_applied"),
+            duplicate_charge_count=int(order.get("duplicate_charge_count", 0)),
+            chargeback_open=bool(order.get("chargeback_open", False)),
+            legal_threat=bool(state.ticket.raw.get("legal_threat")),
+            subscription_active=order.get("subscription_active"),
+            vip_tier=(customer or {}).get("vip_tier"),
+            product_faq_supported=any(chunk.rule_id == "FAQ-1" for chunk in state.evidence.policy_chunks),
         )
     classification = state.classification.model_copy(update={"order_id": order_id})
     result = evaluate_policy(evidence, classification, now=now)

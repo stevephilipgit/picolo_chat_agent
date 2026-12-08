@@ -6,3 +6,4 @@
 - **SHIP-5**: An in-transit shipment with a carrier scan in the last 7 days should receive a tracking update; it is not eligible for a lost-parcel remedy.
 - **SHIP-6**: A delivered shipment disputed by the customer requires human review of delivery evidence.
 - **SHIP-7**: A parcel returned to sender may be reshipped after the address is confirmed; otherwise escalate for address review.
+- **SHIP-8**: A reported porch theft requires human review of delivery evidence.

@@ -167,8 +167,22 @@ def _policy_names(state: AgentState) -> list[str]:
     intents = set(state.classification.intents)
     if intents.intersection({"refund", "shipping_issue", "where_is_order"}):
         names.update({"shipping", "refunds"})
-    if intents.intersection({"return", "damaged_item", "wrong_item"}):
+    if intents.intersection({"return", "exchange", "damaged_item", "wrong_item"}):
         names.update({"returns", "damaged_items"})
+    if "exchange" in intents:
+        names.add("exchanges")
     if intents.intersection({"cancel", "address_change"}):
         names.add("cancellation")
+    if intents.intersection({"subscription_cancel", "subscription_pause"}):
+        names.add("subscriptions")
+    if "promotion" in intents:
+        names.add("promotions")
+    if intents.intersection({"international_shipping", "non_english"}):
+        names.add("international_shipping")
+    if intents.intersection({"chargeback", "duplicate_charge", "legal_threat"}):
+        names.add("chargebacks_legal")
+    if "vip_request" in intents:
+        names.add("loyalty_vip")
+    if "product_question" in intents:
+        names.add("product_faq")
     return sorted(names)

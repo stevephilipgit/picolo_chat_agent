@@ -24,6 +24,19 @@ class PolicyEvidence(BaseModel):
     original_packaging: bool | None = None
     past_refund_count: int = 0
     prior_same_issue_contacts: int = 0
+    requested_refund_cents: int | None = None
+    inventory_available: bool | None = None
+    exchange_item_unused: bool | None = None
+    exchange_original_packaging: bool | None = None
+    gift_order: bool = False
+    promotion_eligible: bool | None = None
+    promotion_applied: bool | None = None
+    duplicate_charge_count: int = 0
+    chargeback_open: bool = False
+    legal_threat: bool = False
+    subscription_active: bool | None = None
+    vip_tier: str | None = None
+    product_faq_supported: bool = False
     required_unknowns: list[str] = Field(default_factory=list)
     conflicts: list[str] = Field(default_factory=list)
 
@@ -70,6 +83,58 @@ def _repeat_contact(e: PolicyEvidence) -> PolicyResult | None:
     return None
 
 
+def _special_requests(e: PolicyEvidence, c: Classification) -> PolicyResult | None:
+    intents = set(c.intents)
+    exclusive = intents.intersection({"cancel", "refund", "partial_refund", "exchange", "address_change"})
+    if len(exclusive) > 1:
+        return _result(Resolution.escalate, "ESC-6", "The ticket requests conflicting actions that need clarification.",
+                       risks=["conflicting_requested_actions"])
+    if "non_english" in intents:
+        return _result(Resolution.escalate, "INTL-3", "The request needs review by a language-capable support specialist.")
+    if "legal_threat" in intents or e.legal_threat:
+        return _result(Resolution.escalate, "CBK-3", "Legal threats must be handled by a human specialist.")
+    if "chargeback" in intents or e.chargeback_open:
+        return _result(Resolution.escalate, "CBK-2", "An open chargeback blocks automatic commerce actions.")
+    if "partial_refund" in intents:
+        return _result(Resolution.escalate, "REF-7", "The mock write adapter supports full refunds only; review the requested partial amount.")
+    if "duplicate_charge" in intents or e.duplicate_charge_count >= config.DUPLICATE_CHARGE_COUNT:
+        return _result(Resolution.escalate, "CBK-1", "Duplicate charges require payment reconciliation.")
+    if intents.intersection({"subscription_cancel", "subscription_pause"}):
+        if e.subscription_active is False:
+            return _result(Resolution.reply_only, "SUB-1", "The subscription is already inactive.")
+        return _result(Resolution.escalate, "SUB-3", "The mock has no subscription write integration; support must complete the request.")
+    if "promotion" in intents:
+        if e.promotion_eligible is True and e.promotion_applied is False:
+            return _result(Resolution.reply_only, "PROM-2", "The verified promotion was not applied; explain the documented next step.")
+        return _result(Resolution.escalate, "PROM-3", "Promotion eligibility or charge status is not verified.")
+    if "product_question" in intents:
+        if e.product_faq_supported:
+            return _result(Resolution.reply_only, "FAQ-1", "The answer is supported by the approved product FAQ.")
+        return _result(Resolution.escalate, "FAQ-2", "The approved product FAQ does not support an answer.")
+    if "vip_request" in intents:
+        if (e.vip_tier or "").lower() not in {"vip", "gold", "platinum"}:
+            return _result(Resolution.escalate, "VIP-1", "VIP status is not verified.")
+        return _result(Resolution.reply_only, "VIP-1", "Acknowledge the verified VIP request with priority routing; normal safeguards remain in force.")
+    return None
+
+
+def _exchange(e: PolicyEvidence, c: Classification) -> PolicyResult | None:
+    if "exchange" not in c.intents:
+        return None
+    if e.days_since_delivery is None or e.exchange_item_unused is None or e.exchange_original_packaging is None:
+        return _result(Resolution.escalate, "EXC-1", "Exchange eligibility evidence is incomplete.")
+    if e.days_since_delivery > config.EXCHANGE_WINDOW_DAYS:
+        return _result(Resolution.reply_only, "EXC-4", "The exchange request is outside the standard exchange window.")
+    if not e.exchange_item_unused or not e.exchange_original_packaging:
+        return _result(Resolution.reply_only, "EXC-1", "The item does not meet exchange condition requirements.")
+    if e.inventory_available is False:
+        return _result(Resolution.escalate, "EXC-2", "The requested exchange item is out of stock.")
+    if e.inventory_available is not True:
+        return _result(Resolution.escalate, "EXC-1", "Replacement inventory is not confirmed.")
+    rule = "EXC-3" if e.gift_order else "EXC-1"
+    return _result(Resolution.replace, rule, "Verified exchange is within policy and replacement stock is available.", auto=True)
+
+
 def _unknown(e: PolicyEvidence, c: Classification) -> PolicyResult | None:
     if c.order_id is None:
         return _result(Resolution.escalate, "ESC-4", "No order ID is available to verify the request.", risks=["missing_order_id"])
@@ -89,6 +154,12 @@ def _shipment(e: PolicyEvidence) -> PolicyResult | None:
         return None
     if status == config.TRACKING_DELIVERED_DISPUTED:
         return _result(Resolution.escalate, "SHIP-6", "Delivery is disputed and needs review.", risks=["delivery_dispute"])
+    if status == "porch_theft_reported":
+        return _result(Resolution.escalate, "SHIP-8", "A reported porch theft requires delivery evidence review.", risks=["delivery_dispute"])
+    if status == "customs_delay":
+        if days is None or days >= config.CUSTOMS_ESCALATION_DAYS:
+            return _result(Resolution.escalate, "INTL-2", "The customs delay requires carrier review.")
+        return _result(Resolution.reply_only, "INTL-1", "Provide the latest customs tracking update without promising a delivery date.")
     if status == config.TRACKING_RETURNED_TO_SENDER:
         return _result(Resolution.reship, "SHIP-7", "Confirm the address before reshipping a returned parcel.",
                        risks=["address_confirmation_required"])
@@ -144,6 +215,8 @@ def _item_issue(e: PolicyEvidence, c: Classification) -> PolicyResult | None:
         return _result(Resolution.escalate, "DAM-1", "Item issue was reported outside the 7-day window.")
     if e.order_total_cents > config.AUTO_APPROVAL_CAP_CENTS:
         return _result(Resolution.escalate, "DAM-3", "Item issue exceeds the automatic approval cap.", risks=["high_value"])
+    if e.inventory_available is False:
+        return _result(Resolution.escalate, "DAM-5", "No replacement stock is available; review an alternative with the customer.")
     rule = "DAM-4" if wrong else "DAM-2"
     reason = "Wrong item qualifies for one replacement." if wrong else "Verified damage qualifies for replacement."
     return _result(Resolution.replace, rule, reason, auto=True)
@@ -176,7 +249,11 @@ def evaluate_policy(evidence: PolicyEvidence, classification: Classification, *,
     unknown = _unknown(evidence, classification)
     if unknown is not None:
         return unknown
+    special = _special_requests(evidence, classification)
+    if special is not None:
+        return special
     for outcome in (_shipment(evidence), _fulfillment(evidence, classification),
+                    _exchange(evidence, classification),
                     _item_issue(evidence, classification),
                     _return(evidence, classification),
                     _refund(evidence) if "refund" in classification.intents else None):
