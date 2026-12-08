@@ -341,10 +341,12 @@ class GroqLLM:
             api_key=self._api_key,
             base_url="https://api.groq.com/openai/v1",
             timeout=self._timeout,
+            max_retries=0,
         )
         self.calls: list[dict[str, Any]] = []
         self.usage: list[LLMUsage] = []
         self.last_rate_limit_headers: dict[str, str] = {}
+        self._raw_response_headers: dict[str, str] = {}
         self._next_request_at = 0.0
         self._usage_lock = Lock()
 
@@ -390,21 +392,54 @@ class GroqLLM:
             factors = {"ms": 0.001, "s": 1, "m": 60, "h": 3600}
             return sum(float(amount) * factors[unit] for amount, unit in parts)
 
+    def _create_completion(self, **kwargs: Any) -> Any:
+        """Parse an SDK raw response while retaining provider rate-limit headers."""
+        completions = self._client.chat.completions
+        raw_endpoint = getattr(completions, "with_raw_response", None)
+        if raw_endpoint is not None:
+            raw = raw_endpoint.create(**kwargs)
+            self._raw_response_headers = {
+                str(key).lower(): str(value) for key, value in (raw.headers or {}).items()
+            }
+            observed_headers = {
+                key: value for key, value in self._raw_response_headers.items()
+                if key.startswith("x-ratelimit-") or key == "retry-after"
+            }
+            if observed_headers:
+                self.last_rate_limit_headers = observed_headers
+            return raw.parse()
+        response = completions.create(**kwargs)
+        self._raw_response_headers = {
+            str(key).lower(): str(value)
+            for key, value in (getattr(response, "_headers", {}) or {}).items()
+        }
+        observed_headers = {
+            key: value for key, value in self._raw_response_headers.items()
+            if key.startswith("x-ratelimit-") or key == "retry-after"
+        }
+        if observed_headers:
+            self.last_rate_limit_headers = observed_headers
+        return response
+
     def _call_with_backoff(self, func, task: str, **kwargs: Any) -> Any:
         """Call the LLM, honoring Retry-After on 429 then exponential backoff."""
         retries = 0
         while retries <= self._max_retries:
             try:
-                if not reserve_daily_request():
-                    raise DailyBudgetExceeded("Daily LLM request budget exhausted")
                 wait_for = self._next_request_at - time.monotonic()
                 if wait_for > 0:
                     logger.info("groq_rate_limit_wait task=%s seconds=%.3f", task, wait_for)
                     time.sleep(wait_for)
+                if not reserve_daily_request():
+                    raise DailyBudgetExceeded("Daily LLM request budget exhausted")
                 response = func(**kwargs)
-                headers = {str(k).lower(): str(v) for k, v in (getattr(response, "_headers", {}) or {}).items()}
+                headers = self._raw_response_headers or {
+                    str(k).lower(): str(v)
+                    for k, v in (getattr(response, "_headers", {}) or {}).items()
+                }
                 observed_headers = {
-                    key: value for key, value in headers.items() if key.startswith("x-ratelimit-")
+                    key: value for key, value in headers.items()
+                    if key.startswith("x-ratelimit-") or key == "retry-after"
                 }
                 if observed_headers:
                     self.last_rate_limit_headers = observed_headers
@@ -430,7 +465,8 @@ class GroqLLM:
                 headers = {str(k).lower(): str(v) for k, v in
                            (getattr(getattr(error, "response", None), "headers", {}) or {}).items()}
                 self.last_rate_limit_headers = {
-                    key: value for key, value in headers.items() if key.startswith("x-ratelimit-")
+                    key: value for key, value in headers.items()
+                    if key.startswith("x-ratelimit-") or key == "retry-after"
                 }
                 logger.warning(
                     "groq_rate_limit task=%s remaining_requests=%s remaining_tokens=%s "
@@ -473,7 +509,7 @@ class GroqLLM:
         for _attempt in range(2):
             started = time.perf_counter()
             response = self._call_with_backoff(
-                self._client.chat.completions.create,
+                self._create_completion,
                 task,
                 model=selected,
                 messages=messages,
@@ -517,7 +553,7 @@ class GroqLLM:
         selected = self._select_model(task)
         started = time.perf_counter()
         response = self._call_with_backoff(
-            self._client.chat.completions.create,
+            self._create_completion,
             task,
             model=selected,
             messages=self._messages(system_prompt, payload),

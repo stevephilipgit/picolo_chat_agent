@@ -1,4 +1,5 @@
 import pytest
+import httpx
 
 from agent import llm_cache
 from agent.llm import (
@@ -156,6 +157,89 @@ def test_groq_logs_rate_headers_and_waits_before_next_request(monkeypatch, caplo
     assert "remaining_tokens=700" in caplog.text
 
 
+def test_groq_reads_headers_from_sdk_raw_response(monkeypatch):
+    import types
+
+    llm = _groq([])
+    parsed = _Response(VALID_CLASSIFICATION)
+    calls = []
+
+    class RawResponse:
+        headers = {
+            "x-ratelimit-remaining-requests": "12",
+            "x-ratelimit-remaining-tokens": "4300",
+            "x-ratelimit-reset-requests": "2s",
+            "retry-after": "1",
+        }
+
+        def parse(self):
+            return parsed
+
+    def create(**kwargs):
+        calls.append(kwargs)
+        return RawResponse()
+
+    llm._client.chat.completions = types.SimpleNamespace(
+        with_raw_response=types.SimpleNamespace(create=create),
+    )
+    result = llm.generate_structured("classify", "system", {}, Classification, "m")
+    assert result.order_id == 1001
+    assert len(calls) == 1
+    assert llm.last_rate_limit_headers == RawResponse.headers
+
+
+def test_groq_raw_response_and_retry_after_use_mocked_http(monkeypatch):
+    import agent.llm as llm_mod
+
+    requests = []
+    reserved = []
+    slept = []
+
+    def handler(request):
+        requests.append(request)
+        if len(requests) == 1:
+            return httpx.Response(429, json={"error": {"message": "slow down"}}, headers={
+                "retry-after": "0.25",
+                "x-ratelimit-remaining-requests": "0",
+                "x-ratelimit-reset-requests": "250ms",
+                "x-ratelimit-remaining-tokens": "700",
+            })
+        return httpx.Response(200, json={
+            "id": "chatcmpl-test",
+            "object": "chat.completion",
+            "created": 1,
+            "model": "openai/gpt-oss-120b",
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": VALID_CLASSIFICATION},
+                          "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 11, "completion_tokens": 7, "total_tokens": 18},
+        }, headers={
+            "x-ratelimit-remaining-requests": "12",
+            "x-ratelimit-remaining-tokens": "4200",
+            "x-ratelimit-reset-requests": "1m",
+            "x-ratelimit-reset-tokens": "2m",
+        })
+
+    llm = _groq([], model="openai/gpt-oss-120b", fast_model="openai/gpt-oss-20b")
+    llm._client = llm_mod.openai.OpenAI(
+        api_key="test-key", base_url="https://api.groq.com/openai/v1",
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+        max_retries=0,
+    )
+    llm._max_retries = 1
+    monkeypatch.setattr(llm_mod.time, "sleep", lambda seconds: slept.append(seconds))
+    monkeypatch.setattr(llm_mod, "reserve_daily_request", lambda: reserved.append(True) or True)
+
+    result = llm.generate_structured("classify", "classify as JSON", {}, Classification, "ignored")
+
+    assert result.order_id == 1001
+    assert len(requests) == 2
+    assert reserved == [True, True]
+    assert slept == [0.25]
+    assert llm.last_rate_limit_headers["x-ratelimit-remaining-requests"] == "12"
+    assert llm.last_rate_limit_headers["x-ratelimit-remaining-tokens"] == "4200"
+    llm._client.close()
+
+
 class _RateHeaders:
     def __init__(self, value):
         self.headers = {"retry-after": value}
@@ -178,12 +262,13 @@ def test_groq_rate_limit_uses_retry_after_then_succeeds(monkeypatch):
     slept = []
     monkeypatch.setattr(llm_mod.time, "sleep", lambda seconds: slept.append(seconds))
 
-    llm = _groq([_RateErr("0"), _Response(VALID_CLASSIFICATION)])
+    llm = _groq([_RateErr("1.5"), _Response(VALID_CLASSIFICATION)])
     llm._max_retries = 1
     llm._backoff_factor = 0.0
     result = llm.generate_structured("classify", "s", {}, Classification, "m")
     assert result.order_id == 1001
-    assert slept == [0.0]
+    assert slept == [1.5]
+    assert llm.last_rate_limit_headers["retry-after"] == "1.5"
     assert len(llm._client.chat.completions.calls) == 2
 
 

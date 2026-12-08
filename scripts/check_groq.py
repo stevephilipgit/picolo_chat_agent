@@ -62,6 +62,7 @@ def main() -> int:
             "x-ratelimit-remaining-tokens",
             "x-ratelimit-reset-requests",
             "x-ratelimit-reset-tokens",
+            "retry-after",
         ):
             print(f"  {header}: {headers.get(header, 'unavailable')}")
     return int(failed)
