@@ -105,7 +105,11 @@ def test_second_sample_is_stuck_under_cap_without_prior_contacts(client):
 
 def test_policy_endpoints(client):
     names = {item["name"] for item in client.get("/policies").json()}
-    assert names == {"shipping", "refunds", "returns", "damaged_items", "cancellation", "escalation"}
+    assert names == {
+        "shipping", "refunds", "returns", "damaged_items", "cancellation", "escalation",
+        "exchanges", "subscriptions", "promotions", "international_shipping",
+        "chargebacks_legal", "loyalty_vip", "product_faq",
+    }
     assert "REF-2" in client.get("/policies/refunds").text
 
 
