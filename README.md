@@ -18,9 +18,10 @@ The mock service listens at http://127.0.0.1:8000 and the agent API/UI at
 http://127.0.0.1:8081. Open http://127.0.0.1:8081/ui/ for the UI or
 http://127.0.0.1:8081/docs for the agent API. The mock API docs are at
 http://127.0.0.1:8000/docs. The scripts create `.venv` and install the pinned
-requirements on first run. Set configuration in the shell before launching;
-the application does not load a developer `.env` file. Data defaults to
-`data/picolo.db` and `agent_data/agent.db`.
+requirements on first run. `scripts/dev.ps1` and `scripts/dev.sh` read local
+`.env` assignments into the child server processes without printing values;
+existing shell variables take precedence. The application itself does not
+read `.env`. Data defaults to `data/picolo.db` and `agent_data/agent.db`.
 
 ## Container configuration
 
@@ -50,12 +51,12 @@ usage does not measure a provider, and its accuracy is not evidence of live
 model quality. A failed graph run counts as failed, never as a correct
 escalation. Unauthorized writes are counted from the mock server call log.
 
-Latest measured FakeLLM scorecard (25 completed, 0 failed):
+Latest measured FakeLLM scorecard (2026-12-08; 25 completed, 0 failed):
 
 | Metric | Measured value |
 |---|---:|
-| Resolution accuracy | 68.00% |
-| Action accuracy | 68.00% |
+| Resolution accuracy | 100.00% |
+| Action accuracy | 100.00% |
 | Correct escalation rate | 100.00% |
 | Unauthorized actions | 0 |
 | Reply lint pass rate | 100.00% |
@@ -63,7 +64,9 @@ Latest measured FakeLLM scorecard (25 completed, 0 failed):
 | LLM modes | fake=25 |
 
 The runner writes detailed results and the run mode/date to
-`evals/scorecard.json`. Re-run the command to refresh these numbers.
+`evals/scorecard.json`. Here action matching includes an `approval_required`
+handoff where the graph pauses safely rather than claiming an unapproved
+write. Re-run the command to refresh these numbers.
 
 ### Demo steps
 
@@ -104,7 +107,25 @@ The runner writes detailed results and the run mode/date to
 Set `LLM_MODE=replay` in the shell before starting the servers to avoid live
 provider calls. Replay only works for prompts with matching cached responses;
 uncached tickets safely escalate. To use Groq, set `GROQ_API_KEY` in the
-server's shell environment. The app does not require `.env` for configuration.
+server's shell environment, or put it in local `.env` and start through the
+development scripts. See [the prepared recording commands](docs/recording_run.md)
+for batches of five and the Groq quota-header command.
+
+## Limits and production path
+
+- Shopify, Gorgias, and carrier integrations are mock-only. Writes update the
+  local mock database and call log; they do not contact those vendors.
+- The agent API has no authentication or authorization layer. Keep it on a
+  trusted local network; do not expose it publicly.
+- Groq free-tier request and token quotas can change and may be exhausted.
+  The daily local request budget is a separate guardrail, not a provider quota
+  guarantee. Replay avoids model requests only for requests already recorded.
+- FakeLLM is a plumbing check only. Its zero token usage and perfect scripted
+  scorecard do not measure model quality or production accuracy.
+- A production deployment needs authenticated API access, a durable queue and
+  background workers, operational monitoring, and real Shopify/Gorgias/carrier
+  adapters with vendor-side idempotency and retry handling. Add those behind
+  the existing tool interfaces before routing customer traffic.
 
 ## LLM vs Code behavior
 

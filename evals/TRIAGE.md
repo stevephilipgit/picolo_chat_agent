@@ -14,3 +14,5 @@ The eight mismatches in the prior 68% scorecard were inspected against the polic
 | `address_change_2` | update_address/update_address vs escalate/escalate | Harness bug | Shared seed identity and fulfillment state did not fit the request. The harness now gives a matching identity and unfulfilled order. CAN-4 applies and pauses for approval. Final: update_address/approval_required. |
 
 No FakeLLM classification script was the cause. The return expectation change is justified by ESC-4 and RET-2; CAN-1 and CAN-4 justify the proposed resolutions, while the action metric now records the actual approval handoff instead of claiming an unapproved write occurred.
+
+Additional expectation correction outside those eight: `return_2` had appeared to match refund because its shared seed order happened to be marked lost, invoking SHIP-3. Once the fixture represents the delivered return request, the order has no unused/original-packaging evidence; the expected result is therefore escalate/none under ESC-4 and RET-2. This removes a false match caused by unrelated seed data.
