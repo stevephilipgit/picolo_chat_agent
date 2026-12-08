@@ -11,6 +11,7 @@ from agent.llm import (
     RecordingLLM,
     ReplayLLM,
     StructuredOutputError,
+    LLMUsage,
     build_llm,
 )
 from agent.state import Classification
@@ -267,6 +268,44 @@ class _OkLLM:
         return "ok"
 
 
+class _CountingLLM:
+    def __init__(self):
+        self.usage = []
+        self.calls = []
+
+    def generate_structured(self, task, system_prompt, payload, schema, model):
+        self.calls.append((task, system_prompt, payload, model))
+        self.usage.append(LLMUsage(task, "actual-provider-model", 23, 7, 41))
+        return Classification(intents=["refund"], order_id=9, sentiment="neutral", urgency="normal")
+
+    def generate_text(self, task, system_prompt, payload, model):
+        self.calls.append((task, system_prompt, payload, model))
+        self.usage.append(LLMUsage(task, "actual-provider-model", 17, 5, 30))
+        return "Recorded reply"
+
+
+def test_recording_llm_persists_raw_response_usage_model_and_reuses_it(tmp_path, monkeypatch):
+    monkeypatch.setenv("LLM_CACHE_DIR", str(tmp_path))
+    llm_cache.set_mode("record")
+    first_base = _CountingLLM()
+    first = RecordingLLM(first_base)
+    response = first.generate_structured("classify", "system", {"body": "hi"}, Classification, "role")
+    assert response.order_id == 9
+    assert len(first.cache_keys) == 1
+    entry = llm_cache.load("classify", {"system_prompt": "system", "payload": {"body": "hi"}}, Classification)
+    assert entry["response"]["__structured__"]["order_id"] == 9
+    assert entry["usage"] == {"input_tokens": 23, "output_tokens": 7, "latency_ms": 41}
+    assert entry["model"] == "actual-provider-model"
+
+    second_base = _CountingLLM()
+    second = RecordingLLM(second_base)
+    replayed = second.generate_structured("classify", "system", {"body": "hi"}, Classification, "role")
+    assert replayed.order_id == 9
+    assert second_base.calls == []
+    assert second.usage[-1].model == "actual-provider-model"
+    assert second.usage[-1].input_tokens == 23
+
+
 def test_fallback_tries_in_order():
     llm = FallbackLLM([_BoomLLM(), _OkLLM()])
     assert llm.generate_structured("decide", "s", {}, Classification, "m").order_id == 7
@@ -278,21 +317,28 @@ def test_fallback_raises_when_all_fail():
             "decide", "s", {}, Classification, "m")
 
 
-def test_replay_llm_reads_cache_and_misses_raise():
-    llm_cache._replay_cache.clear()
+def test_replay_llm_reads_cache_and_misses_raise(tmp_path, monkeypatch):
+    monkeypatch.setenv("LLM_CACHE_DIR", str(tmp_path))
     llm_cache.set_mode("record")
+    request = {"system_prompt": "", "payload": {"body": "hi"}}
     llm_cache.record(
         "classify",
-        [{"body": "hi"}],
+        request,
         Classification,
         {"__structured__": {"intents": ["refund"], "order_id": 5,
                             "sentiment": "x", "urgency": "low"}},
+        usage={"input_tokens": 9, "output_tokens": 3, "latency_ms": 12},
+        model="recorded-model",
     )
     llm_cache.set_mode("replay")
     try:
         result = ReplayLLM().generate_structured("classify", "", {"body": "hi"},
                                                  Classification, "m")
         assert result.order_id == 5
+        replay_llm = ReplayLLM()
+        replay_llm.generate_structured("classify", "", {"body": "hi"}, Classification, "m")
+        assert replay_llm.usage[-1].model == "recorded-model"
+        assert replay_llm.usage[-1].input_tokens == 9
         with pytest.raises(CacheMissError):
             ReplayLLM().generate_structured("classify", "", {"body": "different"},
                                             Classification, "m")
@@ -302,20 +348,22 @@ def test_replay_llm_reads_cache_and_misses_raise():
 
 def test_daily_request_budget_blocks_provider_without_crashing_fallback(monkeypatch, tmp_path):
     monkeypatch.setenv("AGENT_DATABASE_PATH", str(tmp_path / "agent.db"))
+    monkeypatch.setenv("LLM_CACHE_DIR", str(tmp_path / "cache"))
     monkeypatch.setenv("LLM_DAILY_REQUEST_BUDGET", "0")
     llm = _groq([])
     cached = Classification(intents=["refund"], order_id=5, sentiment="x", urgency="low")
     payload = {"body": "budget fallback"}
     llm_cache.set_mode("live")
-    llm_cache.record("classify", [payload], Classification,
-                     {"__structured__": cached.model_dump(mode="json")})
+    llm_cache.record("classify", {"system_prompt": "", "payload": payload}, Classification,
+                     {"__structured__": cached.model_dump(mode="json")},
+                     model="m")
     try:
         chain = FallbackLLM([llm, ReplayLLM()])
         result = chain.generate_structured("classify", "", payload, Classification, "m")
         assert result.order_id == 5
         assert llm._client.chat.completions.calls == []
     finally:
-        llm_cache._replay_cache.clear()
+        llm_cache.set_mode("live")
 
 
 def test_daily_request_budget_counts_live_requests(monkeypatch, tmp_path):

@@ -1,5 +1,8 @@
 import pytest
 import os
+import json
+import re
+from pathlib import Path
 
 
 def test_cache_mode_is_string():
@@ -19,10 +22,11 @@ def test_cache_modes_are_valid():
     set_mode("live")
 
 
-def test_replay_cache_functionality():
+def test_replay_cache_functionality(tmp_path, monkeypatch):
     """Test that replay mode can cache and retrieve responses."""
-    from agent.llm_cache import set_mode, get_mode, cache_key, replay, record, get
+    from agent.llm_cache import set_mode, get_mode, cache_key, record, get
 
+    monkeypatch.setenv("LLM_CACHE_DIR", str(tmp_path))
     set_mode("replay")
 
     # Test cache_key function
@@ -33,16 +37,42 @@ def test_replay_cache_functionality():
     assert len(key) == 64  # SHA256 hex digest
 
     # Test record function
-    key = record("classify", messages, schema, {"resolution": "escalate"})
+    key = record("classify", messages, schema, {"resolution": "escalate"},
+                 usage={"input_tokens": 13, "output_tokens": 4}, model="mock-model")
     assert isinstance(key, str)
-
-    # Test replay function
-    recorded = replay({"resolution": "escalate"})
-    assert recorded == {"resolution": "escalate"}
+    fixture = json.loads((tmp_path / f"{key}.json").read_text(encoding="utf-8"))
+    assert fixture["role"] == "classify"
+    assert fixture["usage"] == {"input_tokens": 13, "output_tokens": 4}
+    assert fixture["model"] == "mock-model"
 
     # Test get function in replay mode - should return cached response
     result = get("classify", messages, schema)
-    assert result is not None
+    assert result == {"resolution": "escalate"}
+
+
+def test_cache_key_normalizes_nested_timestamps_and_generated_ids():
+    from agent.llm_cache import cache_key
+
+    first = {"ticket_id": 42, "created_at": "2026-01-01", "event": {
+        "id": "generated-a", "request_id": "trace-a", "body": "same",
+    }}
+    second = {"ticket_id": 42, "created_at": "2026-02-01", "event": {
+        "id": "generated-b", "request_id": "trace-b", "body": "same",
+    }}
+    assert cache_key("classify", first, {"type": "object"}) == cache_key(
+        "classify", second, {"type": "object"},
+    )
+    assert cache_key("classify", first, {}) != cache_key(
+        "classify", {**second, "ticket_id": 43}, {},
+    )
+
+
+def test_recorded_fixtures_contain_no_api_keys_or_secrets():
+    fixture_dir = Path(__file__).parents[1] / "evals" / "fixtures" / "llm_cache"
+    forbidden = re.compile(r"gsk_[A-Za-z0-9_-]{8,}|Bearer\s+\S+|GROQ_API_KEY", re.IGNORECASE)
+    for fixture in fixture_dir.glob("*.json"):
+        content = fixture.read_text(encoding="utf-8")
+        assert not forbidden.search(content), f"Secret-like content in {fixture.name}"
 
 
 def test_token_usage_tracking():

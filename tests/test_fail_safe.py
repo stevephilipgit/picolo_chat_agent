@@ -1,6 +1,11 @@
-from evals.run import _apply_scenario_matches, _pipeline_has_errors, exit_code_for, output_scorecard
+from evals.run import (
+    _apply_scenario_matches, _pipeline_has_errors, _raise_on_replay_cache_miss,
+    exit_code_for, output_scorecard,
+)
+from agent.llm import CacheMissError
 from agent.state import AgentState, AuditEntry, NormalizedTicket, TicketState
 from datetime import datetime, timezone
+import pytest
 
 
 def test_failed_escalation_never_matches_or_scores():
@@ -59,3 +64,11 @@ def test_error_detection_uses_state_errors_not_prose_substrings():
     assert _pipeline_has_errors(state) is False
     state.errors.append("CacheMissError: classify")
     assert _pipeline_has_errors(state) is True
+
+
+def test_eval_replay_cache_miss_raises_loudly():
+    state = AgentState(ticket=TicketState(
+        raw={"id": 1}, normalized=NormalizedTicket(subject="", body="", email="", channel="email"),
+    ), errors=["classify: CacheMissError: No recorded response for task classify"])
+    with pytest.raises(CacheMissError, match="No recorded response"):
+        _raise_on_replay_cache_miss(state)

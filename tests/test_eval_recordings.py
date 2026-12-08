@@ -1,6 +1,7 @@
 from unittest.mock import Mock
 
 from evals.run import _write_recording, evaluate_scenarios
+from agent import llm_cache
 
 
 def _scenario(scenario_id):
@@ -24,16 +25,22 @@ def _result(scenario):
     }
 
 
-def test_record_mode_skips_cached_cases_and_calls_mocked_llm_only_for_missing(tmp_path, capsys):
+def test_record_mode_skips_cached_cases_and_calls_mocked_llm_only_for_missing(tmp_path, capsys, monkeypatch):
+    llm_cache.set_mode("record")
+    cache_dir = tmp_path / "fixtures"
+    monkeypatch.setenv("LLM_CACHE_DIR", str(cache_dir))
     cached = _scenario("cached")
     missing = _scenario("missing")
-    _write_recording(cached, _result(cached), tmp_path)
+    cached_key = llm_cache.record("classify", {"scenario": "cached"}, "text", {"__text__": "cached"})
+    _write_recording(cached, _result(cached), tmp_path, [cached_key])
     llm = Mock()
 
     def mocked_run(scenario, mode):
         assert mode == "record"
         llm.generate_structured(scenario["id"])
-        return _result(scenario)
+        key = llm_cache.record("classify", {"scenario": scenario["id"]}, "text",
+                               {"__text__": f"response {scenario['id']}"})
+        return {**_result(scenario), "_llm_cache_keys": [key]}
 
     first = evaluate_scenarios(
         [cached, missing], "record", skip_recorded=True,
@@ -52,14 +59,20 @@ def test_record_mode_skips_cached_cases_and_calls_mocked_llm_only_for_missing(tm
     assert llm.generate_structured.call_count == 1
 
 
-def test_recorded_result_is_invalidated_when_scenario_changes(tmp_path):
+def test_recorded_result_is_invalidated_when_scenario_changes(tmp_path, monkeypatch):
     scenario = _scenario("changed")
-    _write_recording(scenario, _result(scenario), tmp_path)
+    llm_cache.set_mode("record")
+    cache_dir = tmp_path / "fixtures"
+    monkeypatch.setenv("LLM_CACHE_DIR", str(cache_dir))
+    from agent.llm_cache import record
+    old_key = record("classify", {"subject": scenario["ticket"]["subject"]}, "text", {"__text__": "old"})
+    _write_recording(scenario, _result(scenario), tmp_path, [old_key])
     llm = Mock()
 
     def mocked_run(current, mode):
         llm.generate_structured(current["ticket"]["subject"])
-        return _result(current)
+        key = record("classify", {"subject": current["ticket"]["subject"]}, "text", {"__text__": "new"})
+        return {**_result(current), "_llm_cache_keys": [key]}
 
     changed = _scenario("changed")
     changed["ticket"]["subject"] = "Updated scenario"

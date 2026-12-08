@@ -569,23 +569,37 @@ class ReplayLLM:
         schema: type[ModelT], model: str,
     ) -> ModelT:
         self.calls.append({"task": task, "payload": payload, "model": model})
-        entry = self._cache.get_any(task, [payload], schema)
+        entry = self._cache.load(task, {"system_prompt": system_prompt, "payload": payload}, schema)
         if entry is None:
             raise CacheMissError(f"No recorded response for task {task}")
-        data = entry.get("__structured__", entry) if isinstance(entry, dict) else entry
+        recorded = entry.get("response", {})
+        data = recorded.get("__structured__", recorded) if isinstance(recorded, dict) else recorded
         result = schema.model_validate(data)
-        self.usage.append(LLMUsage(task, model, 0, 0, 0))
+        usage = entry.get("usage", {})
+        self.usage.append(LLMUsage(
+            task, entry.get("model") or model,
+            int(usage.get("input_tokens", 0)), int(usage.get("output_tokens", 0)),
+            int(usage.get("latency_ms", 0)),
+        ))
         return result
 
     def generate_text(
         self, task: str, system_prompt: str, payload: dict[str, Any], model: str,
     ) -> str:
         self.calls.append({"task": task, "payload": payload, "model": model})
-        entry = self._cache.get_any(task, [payload], "text")
-        if not isinstance(entry, dict) or "__text__" not in entry:
+        entry = self._cache.load(task, {"system_prompt": system_prompt, "payload": payload}, "text")
+        if entry is None:
             raise CacheMissError(f"No recorded text response for task {task}")
-        self.usage.append(LLMUsage(task, model, 0, 0, 0))
-        return str(entry["__text__"])
+        recorded = entry.get("response", {})
+        if not isinstance(recorded, dict) or "__text__" not in recorded:
+            raise CacheMissError(f"No recorded text response for task {task}")
+        usage = entry.get("usage", {})
+        self.usage.append(LLMUsage(
+            task, entry.get("model") or model,
+            int(usage.get("input_tokens", 0)), int(usage.get("output_tokens", 0)),
+            int(usage.get("latency_ms", 0)),
+        ))
+        return str(recorded["__text__"])
 
 
 class RecordingLLM:
@@ -597,20 +611,67 @@ class RecordingLLM:
         self._base = base
         self.usage = base.usage
         self.calls = getattr(base, "calls", [])
+        self.cache_keys: list[str] = []
+
+    @staticmethod
+    def _request(system_prompt: str, payload: dict[str, Any]) -> dict[str, Any]:
+        return {"system_prompt": system_prompt, "payload": payload}
+
+    @staticmethod
+    def _usage_entry(entries: list[LLMUsage], task: str, model: str) -> tuple[dict[str, int], str]:
+        usage = entries[-1] if entries else LLMUsage(task, model, 0, 0, 0)
+        return ({
+            "input_tokens": usage.input_tokens,
+            "output_tokens": usage.output_tokens,
+            "latency_ms": usage.latency_ms,
+        }, usage.model)
 
     def generate_structured(
         self, task: str, system_prompt: str, payload: dict[str, Any],
         schema: type[ModelT], model: str,
     ) -> ModelT:
+        request = self._request(system_prompt, payload)
+        key = self._cache.cache_key(task, request, schema)
+        self.cache_keys.append(key)
+        cached = self._cache.load(task, request, schema)
+        if cached is not None:
+            recorded = cached.get("response", {})
+            data = recorded.get("__structured__", recorded)
+            usage = cached.get("usage", {})
+            self.usage.append(LLMUsage(
+                task, cached.get("model") or model,
+                int(usage.get("input_tokens", 0)), int(usage.get("output_tokens", 0)),
+                int(usage.get("latency_ms", 0)),
+            ))
+            return schema.model_validate(data)
+        before = len(self.usage)
         result = self._base.generate_structured(task, system_prompt, payload, schema, model)
-        self._cache.record(task, [payload], schema, {"__structured__": result.model_dump(mode="json")})
+        usage, actual_model = self._usage_entry(self.usage[before:], task, model)
+        self._cache.record(task, request, schema, {"__structured__": result.model_dump(mode="json")},
+                           usage=usage, model=actual_model)
         return result
 
     def generate_text(
         self, task: str, system_prompt: str, payload: dict[str, Any], model: str,
     ) -> str:
+        request = self._request(system_prompt, payload)
+        key = self._cache.cache_key(task, request, "text")
+        self.cache_keys.append(key)
+        cached = self._cache.load(task, request, "text")
+        if cached is not None:
+            recorded = cached.get("response", {})
+            if isinstance(recorded, dict) and "__text__" in recorded:
+                usage = cached.get("usage", {})
+                self.usage.append(LLMUsage(
+                    task, cached.get("model") or model,
+                    int(usage.get("input_tokens", 0)), int(usage.get("output_tokens", 0)),
+                    int(usage.get("latency_ms", 0)),
+                ))
+                return str(recorded["__text__"])
+        before = len(self.usage)
         text = self._base.generate_text(task, system_prompt, payload, model)
-        self._cache.record(task, [payload], "text", {"__text__": text})
+        usage, actual_model = self._usage_entry(self.usage[before:], task, model)
+        self._cache.record(task, request, "text", {"__text__": text}, usage=usage, model=actual_model)
         return text
 
 

@@ -13,7 +13,7 @@ import uvicorn
 from agent.api import create_app
 from agent.approvals import ApprovalStore
 from agent.graph import GraphRuntime, initial_state
-from agent.llm import FakeLLM
+from agent.llm import FakeLLM, ReplayLLM
 from agent.state import AuditEntry, Classification
 from evals.fake_scripts import scripts_for
 
@@ -121,6 +121,30 @@ def test_real_graph_concurrent_duplicate_has_one_mock_write(tmp_path, live_mock)
     assert len(writes) == 1
     assert writes[0]["path"] == "/gorgias/tickets/5005/messages"
     assert len(llm.calls) == 3
+    runtime.close()
+
+
+def test_api_replay_cache_miss_escalates_with_holding_reply(tmp_path, live_mock, monkeypatch):
+    monkeypatch.setenv("LLM_CACHE_DIR", str(tmp_path / "empty-llm-cache"))
+    httpx.post(f"{live_mock}/_calls/reset").raise_for_status()
+    runtime = GraphRuntime(str(tmp_path / "replay-miss.db"), llm=ReplayLLM(), api_base_url=live_mock)
+    app = create_app(runtime)
+
+    async def fetch_seeded(ticket_id):
+        async with httpx.AsyncClient() as client:
+            return await client.get(f"{live_mock}/gorgias/tickets/{ticket_id}")
+
+    app.state.fetch_ticket = fetch_seeded
+    client = TestClient(app)
+    response = client.post("/tickets/process", json={"id": 5001})
+    assert response.status_code == 200
+    state = response.json()
+    assert any("CacheMissError" in error for error in state["errors"])
+    assert state["decision"]["resolution"] == "escalate"
+    assert state["reply"]["draft"] == "We are reviewing your request and will follow up with you shortly."
+    calls = httpx.get(f"{live_mock}/_calls").json()
+    assert any(call["path"] == "/gorgias/tickets/5001/escalate" for call in calls)
+    assert any(call["path"] == "/gorgias/tickets/5001/messages" for call in calls)
     runtime.close()
 
 

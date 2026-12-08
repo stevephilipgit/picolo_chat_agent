@@ -15,7 +15,9 @@ try:
 except ImportError:
     yaml = None
 
-from agent.llm import ModelSettings, FakeLLM, FallbackLLM, RecordingLLM, ReplayLLM, build_llm
+from agent.llm import (
+    CacheMissError, ModelSettings, FakeLLM, FallbackLLM, RecordingLLM, ReplayLLM, build_llm,
+)
 from agent.graph import GraphRuntime, initial_state, build_graph
 from agent.tools.client import ApiClient
 from agent.tools.read import ReadTools
@@ -89,6 +91,12 @@ def _pipeline_has_errors(state) -> bool:
     if any(entry.error or entry.node.endswith(":error") for entry in state.audit):
         return True
     return not any(entry.node == "audit" for entry in state.audit)
+
+
+def _raise_on_replay_cache_miss(state) -> None:
+    for error in getattr(state, "errors", []):
+        if "CacheMissError" in error:
+            raise CacheMissError(error)
 
 
 def _apply_scenario_matches(result: dict) -> dict:
@@ -216,6 +224,8 @@ def run_scenario(scenario: dict, llm_mode: str = "fake", llm=None) -> dict:
                 os.environ.pop("AGENT_DATABASE_PATH", None)
             else:
                 os.environ["AGENT_DATABASE_PATH"] = old_agent_path
+    if llm_mode == "replay":
+        _raise_on_replay_cache_miss(state)
     try:
         # Evaluate the completed state from the real graph pipeline.
 
@@ -268,6 +278,7 @@ def run_scenario(scenario: dict, llm_mode: str = "fake", llm=None) -> dict:
         result["tokens_used"] = tokens_used
         result["reply_lint_pass"] = state.reply.linter_passed
         result["llm_mode"] = _observed_llm_mode(llm)
+        result["_llm_cache_keys"] = list(getattr(llm, "cache_keys", []))
         from mock_server import db as store
         mock_calls = store.list_write_calls(MOCK_DB_PATH)
         result["mock_calls"] = mock_calls
@@ -374,6 +385,10 @@ def _read_recording(scenario: dict, cache_dir: str | Path) -> dict | None:
         return None
     if saved.get("scenario_fingerprint") != _scenario_fingerprint(scenario):
         return None
+    cache_keys = saved.get("llm_cache_keys", [])
+    from agent import llm_cache
+    if not cache_keys or not all(llm_cache.has_key(key) for key in cache_keys):
+        return None
     result = saved.get("result")
     if not isinstance(result, dict) or result.get("pipeline_error"):
         return None
@@ -381,13 +396,18 @@ def _read_recording(scenario: dict, cache_dir: str | Path) -> dict | None:
     return result
 
 
-def _write_recording(scenario: dict, result: dict, cache_dir: str | Path) -> None:
+def _write_recording(
+    scenario: dict, result: dict, cache_dir: str | Path, cache_keys: list[str],
+) -> None:
     if result.get("pipeline_error"):
+        return
+    if not cache_keys:
         return
     path = _recording_path(cache_dir, scenario["id"])
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({
         "scenario_fingerprint": _scenario_fingerprint(scenario),
+        "llm_cache_keys": cache_keys,
         "result": result,
     }, indent=2), encoding="utf-8")
 
@@ -407,7 +427,10 @@ def evaluate_scenarios(
         else:
             result = run_case(scenario, llm_mode)
             if llm_mode == "record":
-                _write_recording(scenario, result, cache_dir)
+                cache_keys = result.pop("_llm_cache_keys", [])
+                _write_recording(scenario, result, cache_dir, cache_keys)
+            else:
+                result.pop("_llm_cache_keys", None)
         if result.get("pipeline_error"):
             print(f"  pipeline_error=True, resolution={result.get('resolution')}, action={result.get('action')}")
         else:

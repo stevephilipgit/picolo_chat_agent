@@ -79,10 +79,18 @@ The runner writes detailed results and the run mode/date to
 
 - **Fake** uses scripted responses to check graph wiring, API behavior, and
   safety gates. It is not a model quality test.
-- **Replay** serves matching cached model responses without network calls.
-  A cache miss escalates safely; replay does not invent a model response.
-- **Record** calls the configured provider and stores responses for later
-  replay. It consumes provider quota and its results depend on the model.
+- **Replay** runs the real graph and serves each model call from
+  `evals/fixtures/llm_cache/`. It makes no LLM network calls. A missing
+  response raises `CacheMissError`; the API escalates with a holding reply,
+  while evals fail loudly.
+- **Record** calls the configured provider for uncached requests and writes
+  one JSON fixture per role/request hash, including the response, reported
+  usage, and model. The request itself is not stored. Record calls consume
+  provider quota.
+- `--skip-recorded` skips an eval scenario only when its recorded manifest
+  exists and every referenced raw LLM response fixture is present.
+- Cache keys normalize timestamps and generated IDs while retaining
+  meaningful ticket/order/customer IDs.
 - **Live** calls the configured provider with the main model, backup model,
   then replay fallback. If all fail, the graph escalates and sends a holding
   reply.
