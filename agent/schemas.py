@@ -57,6 +57,8 @@ class Order(BaseModel):
     inventory_available: bool | None = None
     exchange_item_unused: bool | None = None
     exchange_original_packaging: bool | None = None
+    item_unused: bool | None = None
+    original_packaging: bool | None = None
     gift_order: bool = False
     promotion_eligible: bool | None = None
     promotion_applied: bool | None = None

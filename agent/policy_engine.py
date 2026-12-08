@@ -160,6 +160,10 @@ def _shipment(e: PolicyEvidence) -> PolicyResult | None:
         if days is None or days >= config.CUSTOMS_ESCALATION_DAYS:
             return _result(Resolution.escalate, "INTL-2", "The customs delay requires carrier review.")
         return _result(Resolution.reply_only, "INTL-1", "Provide the latest customs tracking update without promising a delivery date.")
+    if status == config.TRACKING_DELIVERED:
+        # The delivery timestamp is not a carrier-scan outage. Continue to
+        # return/refund/item-issue rules using days_since_delivery instead.
+        return None
     if status == config.TRACKING_RETURNED_TO_SENDER:
         return _result(Resolution.reship, "SHIP-7", "Confirm the address before reshipping a returned parcel.",
                        risks=["address_confirmation_required"])

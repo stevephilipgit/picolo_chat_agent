@@ -18,7 +18,7 @@ def test_shopify_endpoints(client):
     assert client.get("/shopify/customers/1").json()["id"] == 1
     assert client.get("/shopify/orders/1001").json()["id"] == 1001
     orders = client.get("/shopify/customers/1/orders").json()
-    assert len(orders) == 3
+    assert len(orders) == 4
     assert any(order["id"] == 1099 for order in orders)
     assert client.get("/shopify/orders/1001/fulfillments").status_code == 200
     assert client.post("/shopify/orders/1002/replacements").status_code == 200
@@ -111,6 +111,22 @@ def test_policy_endpoints(client):
         "chargebacks_legal", "loyalty_vip", "product_faq",
     }
     assert "REF-2" in client.get("/policies/refunds").text
+
+
+def test_seed_includes_the_15_extended_policy_scenarios(tmp_path):
+    import json
+    import sqlite3
+    from mock_server.seed import seed_database
+
+    database = tmp_path / "extended-seed.db"
+    seed_database(str(database))
+    with sqlite3.connect(database) as db:
+        ids = {row[0] for row in db.execute("SELECT id FROM tickets WHERE id BETWEEN 5030 AND 5044")}
+        gift = json.loads(db.execute("SELECT data FROM orders WHERE id = 1057").fetchone()[0])
+        vip = json.loads(db.execute("SELECT data FROM customers WHERE id = 21").fetchone()[0])
+    assert ids == set(range(5030, 5045))
+    assert gift["gift_order"] is True
+    assert vip["vip_tier"] == "gold"
 
 
 def test_edge_fixtures(client):

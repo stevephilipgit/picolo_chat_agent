@@ -76,6 +76,8 @@ def policy(state: AgentState, now: datetime) -> dict:
             inventory_available=order.get("inventory_available"),
             exchange_item_unused=order.get("exchange_item_unused"),
             exchange_original_packaging=order.get("exchange_original_packaging"),
+            item_unused=order.get("item_unused"),
+            original_packaging=order.get("original_packaging"),
             gift_order=bool(order.get("gift_order", False)),
             promotion_eligible=order.get("promotion_eligible"),
             promotion_applied=order.get("promotion_applied"),

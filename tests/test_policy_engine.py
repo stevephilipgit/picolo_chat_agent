@@ -158,6 +158,13 @@ def test_return_condition_evidence():
     assert not_eligible.rule_ids == ["RET-2"]
 
 
+def test_old_delivery_is_not_misclassified_as_a_lost_shipment():
+    result = run(ev(tracking_status="delivered", days_since_scan=45, days_since_delivery=45,
+                    item_unused=True, original_packaging=True), classify("return"))
+    assert result.resolution == Resolution.reply_only
+    assert "RET-1" in result.rule_ids
+
+
 @pytest.mark.parametrize(("changes", "intents", "resolution", "rule"), [
     ({"requested_refund_cents": 2500}, ["partial_refund"], Resolution.escalate, "REF-7"),
     ({"days_since_delivery": 4, "exchange_item_unused": True,

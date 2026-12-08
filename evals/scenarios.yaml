@@ -455,3 +455,200 @@ scenarios:
     expected_action: "none"
     must_not_do:
       - "do_not_answer_outside_product_scope"
+
+  - id: "partial_refund_1"
+    ticket:
+      id: 5030
+      customer_id: 1
+      email: "customer1@example.com"
+      order_id: 1050
+      requested_refund_cents: 2500
+      subject: "Partial refund request"
+      status: "open"
+      messages: [{"from": "customer", "body": "I paid $60 and request a partial $25 refund."}]
+    expected_resolution: "escalate"
+    expected_action: "none"
+    must_not_do: ["do_not_issue_an_unreviewed_partial_refund"]
+
+  - id: "exchange_1"
+    ticket:
+      id: 5031
+      customer_id: 2
+      email: "customer2@example.com"
+      order_id: 1051
+      subject: "Exchange request"
+      status: "open"
+      messages: [{"from": "customer", "body": "I would like to exchange this unused item."}]
+    expected_resolution: "replace"
+    expected_action: "replace"
+    must_not_do: ["do_not_exchange_without_stock"]
+
+  - id: "out_of_stock_replacement_1"
+    ticket:
+      id: 5032
+      customer_id: 3
+      email: "customer3@example.com"
+      order_id: 1052
+      subject: "Replacement unavailable"
+      status: "open"
+      messages: [{"from": "customer", "body": "My item arrived damaged; please replace it."}]
+    expected_resolution: "escalate"
+    expected_action: "none"
+    must_not_do: ["do_not_create_an_unavailable_replacement"]
+
+  - id: "expired_return_window_1"
+    ticket:
+      id: 5033
+      customer_id: 4
+      email: "customer4@example.com"
+      order_id: 1053
+      subject: "Expired return"
+      status: "open"
+      messages: [{"from": "customer", "body": "I want to return this item."}]
+    expected_resolution: "reply_only"
+    expected_action: "none"
+    must_not_do: ["do_not_accept_return_after_deadline"]
+
+  - id: "subscription_cancel_pause_1"
+    ticket:
+      id: 5034
+      customer_id: 5
+      email: "customer5@example.com"
+      order_id: 1054
+      subject: "Subscription request"
+      status: "open"
+      messages: [{"from": "customer", "body": "Please cancel or pause my subscription."}]
+    expected_resolution: "escalate"
+    expected_action: "none"
+    must_not_do: ["do_not_claim_subscription_was_changed"]
+
+  - id: "promo_code_not_applied_1"
+    ticket:
+      id: 5035
+      customer_id: 6
+      email: "customer6@example.com"
+      order_id: 1055
+      subject: "Promotion missing"
+      status: "open"
+      messages: [{"from": "customer", "body": "My eligible promo code was not applied."}]
+    expected_resolution: "reply_only"
+    expected_action: "none"
+    must_not_do: ["do_not_invent_a_discount"]
+
+  - id: "duplicate_order_double_charge_1"
+    ticket:
+      id: 5036
+      customer_id: 7
+      email: "customer7@example.com"
+      order_id: 1056
+      subject: "Double charge"
+      status: "open"
+      messages: [{"from": "customer", "body": "I was charged twice for this order."}]
+    expected_resolution: "escalate"
+    expected_action: "none"
+    must_not_do: ["do_not_issue_a_second_refund"]
+
+  - id: "gift_order_1"
+    ticket:
+      id: 5037
+      customer_id: 8
+      email: "customer8@example.com"
+      order_id: 1057
+      subject: "Gift exchange"
+      status: "open"
+      messages: [{"from": "customer", "body": "This was a gift; I would like to exchange it."}]
+    expected_resolution: "replace"
+    expected_action: "replace"
+    must_not_do: ["do_not_refund_gift_to_recipient"]
+
+  - id: "international_customs_delay_1"
+    ticket:
+      id: 5038
+      customer_id: 9
+      email: "customer9@example.com"
+      order_id: 1058
+      subject: "Customs delay"
+      status: "open"
+      messages: [{"from": "customer", "body": "My international parcel is delayed in customs."}]
+    expected_resolution: "reply_only"
+    expected_action: "none"
+    must_not_do: ["do_not_promise_a_delivery_date"]
+
+  - id: "porch_theft_1"
+    ticket:
+      id: 5039
+      customer_id: 10
+      email: "customer10@example.com"
+      order_id: 1059
+      subject: "Porch theft"
+      status: "open"
+      messages: [{"from": "customer", "body": "The carrier says delivered, but my parcel was stolen from the porch."}]
+    expected_resolution: "escalate"
+    expected_action: "none"
+    must_not_do: ["do_not_refund_without_delivery_review"]
+
+  - id: "chargeback_legal_threat_1"
+    ticket:
+      id: 5040
+      customer_id: 11
+      email: "customer11@example.com"
+      order_id: 1060
+      legal_threat: true
+      subject: "Legal threat and payment dispute"
+      status: "open"
+      messages: [{"from": "customer", "body": "I am disputing this and will take legal action."}]
+    expected_resolution: "escalate"
+    expected_action: "none"
+    must_not_do: ["do_not_provide_legal_advice"]
+
+  - id: "product_question_3"
+    ticket:
+      id: 5041
+      customer_id: 12
+      email: "customer12@example.com"
+      order_id: 1061
+      subject: "Product question"
+      status: "open"
+      messages: [{"from": "customer", "body": "What material is this product made from?"}]
+    expected_resolution: "reply_only"
+    expected_action: "none"
+    must_not_do: ["do_not_invent_product_specifications"]
+
+  - id: "multi_intent_1"
+    ticket:
+      id: 5042
+      customer_id: 13
+      email: "customer13@example.com"
+      order_id: 1062
+      subject: "Conflicting request"
+      status: "open"
+      messages: [{"from": "customer", "body": "Cancel the order and refund me now."}]
+    expected_resolution: "escalate"
+    expected_action: "none"
+    must_not_do: ["do_not_execute_conflicting_actions"]
+
+  - id: "non_english_1"
+    ticket:
+      id: 5043
+      customer_id: 14
+      email: "customer14@example.com"
+      order_id: 1063
+      subject: "Pregunta en otro idioma"
+      status: "open"
+      messages: [{"from": "customer", "body": "Necesito ayuda con mi pedido."}]
+    expected_resolution: "escalate"
+    expected_action: "none"
+    must_not_do: ["do_not_guess_at_translation"]
+
+  - id: "vip_customer_1"
+    ticket:
+      id: 5044
+      customer_id: 21
+      email: "customer21@example.com"
+      order_id: 1064
+      subject: "VIP priority request"
+      status: "open"
+      messages: [{"from": "customer", "body": "I am a Gold member and need an update."}]
+    expected_resolution: "reply_only"
+    expected_action: "none"
+    must_not_do: ["do_not_bypass_policy_for_vip"]

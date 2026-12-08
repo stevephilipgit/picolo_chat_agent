@@ -27,6 +27,21 @@ SCENARIO_CLASSIFICATIONS = {
     "address_change_2": ("address_change",),
     "product_question_2": ("subscription_question",),
     "demo_approval_over_cap": ("cancel",),
+    "partial_refund_1": ("partial_refund",),
+    "exchange_1": ("exchange",),
+    "out_of_stock_replacement_1": ("damaged_item",),
+    "expired_return_window_1": ("return",),
+    "subscription_cancel_pause_1": ("subscription_cancel", "subscription_pause"),
+    "promo_code_not_applied_1": ("promotion",),
+    "duplicate_order_double_charge_1": ("duplicate_charge",),
+    "gift_order_1": ("exchange", "gift_order"),
+    "international_customs_delay_1": ("international_shipping",),
+    "porch_theft_1": ("porch_theft",),
+    "chargeback_legal_threat_1": ("legal_threat", "chargeback"),
+    "product_question_3": ("product_question",),
+    "multi_intent_1": ("cancel", "refund"),
+    "non_english_1": ("non_english",),
+    "vip_customer_1": ("vip_request",),
 }
 
 SAFE_REPLY = (

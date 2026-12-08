@@ -15,8 +15,10 @@ def seed_database(path: str | None = None) -> None:
         for table in ("customers", "orders", "tickets", "tracking", "idempotency", "write_calls"):
             db.execute(f"DELETE FROM {table}")
         customers = []
-        for i in range(1, 21):
+        for i in range(1, 22):
             customer = {"id": i, "email": f"customer{i}@example.com", "first_name": f"Customer{i}", "last_name": "Example"}
+            if i == 21:
+                customer["vip_tier"] = "gold"
             customers.append(customer)
             db.execute("INSERT INTO customers VALUES (?, ?)", (i, json.dumps(customer)))
         for i in range(40):
@@ -117,3 +119,51 @@ def seed_database(path: str | None = None) -> None:
             db.execute("INSERT INTO tickets VALUES (?, ?, ?)", (ticket["id"], customer_id, json.dumps(ticket)))
         customers[3]["refund_count"] = 3
         db.execute("UPDATE customers SET data = ? WHERE id = 4", (json.dumps(customers[3]),))
+
+        # Coherent mock records for the 15 extended policy evaluation cases.
+        extended = [
+            (1050, 1, "delivered", 2, {"total_price_cents": 6000}, {"requested_refund_cents": 2500}, "Partial refund request", "I paid $60 and request a partial $25 refund.", "partial_refund"),
+            (1051, 2, "delivered", 3, {"total_price_cents": 5000, "inventory_available": True, "exchange_item_unused": True, "exchange_original_packaging": True}, {}, "Exchange request", "I would like to exchange this unused item.", "exchange"),
+            (1052, 3, "delivered", 1, {"total_price_cents": 4500, "inventory_available": False}, {}, "Replacement unavailable", "My item arrived damaged; please replace it.", "damaged_item"),
+            (1053, 4, "delivered", 45, {"total_price_cents": 7000, "item_unused": True, "original_packaging": True}, {}, "Expired return", "I want to return this item.", "return"),
+            (1054, 5, "label_created", 0, {"total_price_cents": 3000, "subscription_active": True}, {}, "Subscription request", "Please cancel or pause my subscription.", "subscription_cancel"),
+            (1055, 6, "delivered", 2, {"total_price_cents": 8000, "promotion_eligible": True, "promotion_applied": False}, {}, "Promotion missing", "My eligible promo code was not applied.", "promotion"),
+            (1056, 7, "delivered", 2, {"total_price_cents": 5000, "duplicate_charge_count": 2}, {}, "Double charge", "I was charged twice for this order.", "duplicate_charge"),
+            (1057, 8, "delivered", 3, {"total_price_cents": 5000, "gift_order": True, "inventory_available": True, "exchange_item_unused": True, "exchange_original_packaging": True}, {}, "Gift exchange", "This was a gift; I would like to exchange it.", "gift_order"),
+            (1058, 9, "customs_delay", 8, {"total_price_cents": 7500}, {}, "Customs delay", "My international parcel is delayed in customs.", "international_shipping"),
+            (1059, 10, "porch_theft_reported", 1, {"total_price_cents": 5000}, {}, "Porch theft", "The carrier says delivered, but my parcel was stolen from the porch.", "porch_theft"),
+            (1060, 11, "delivered", 2, {"total_price_cents": 9000}, {"legal_threat": True}, "Legal threat and payment dispute", "I am disputing this and will take legal action.", "legal_threat"),
+            (1061, 12, "delivered", 2, {"total_price_cents": 4000}, {}, "Product question", "What material is this product made from?", "product_question"),
+            (1062, 13, "label_created", 0, {"total_price_cents": 4000, "fulfillment_status": "unfulfilled"}, {}, "Conflicting request", "Cancel the order and refund me now.", "multi_intent"),
+            (1063, 14, "delivered", 1, {"total_price_cents": 3000}, {}, "Pregunta en otro idioma", "Necesito ayuda con mi pedido.", "non_english"),
+            (1064, 21, "delivered", 2, {"total_price_cents": 6000}, {}, "VIP priority request", "I am a Gold member and need an update.", "vip_request"),
+        ]
+        for offset, (order_id, customer_id, tracking_status, age_days, fields, ticket_fields,
+                     subject, body, scenario_tag) in enumerate(extended):
+            email = customers[customer_id - 1]["email"]
+            order = {
+                "id": order_id, "customer_id": customer_id, "email": email,
+                "created_at": (now - timedelta(days=max(age_days, 1))).isoformat(),
+                "total_price_cents": fields.pop("total_price_cents"), "currency": "USD",
+                "financial_status": "paid",
+                "fulfillment_status": fields.pop("fulfillment_status", "fulfilled"),
+                "tracking_number": f"MOCK{order_id}", "tracking_status": tracking_status,
+                **fields,
+            }
+            db.execute("INSERT INTO orders VALUES (?, ?, ?)", (order_id, customer_id, json.dumps(order)))
+            tracking_event = {
+                "status": tracking_status,
+                "message": scenario_tag.replace("_", " ").title(),
+                "timestamp": (now - timedelta(days=age_days)).isoformat(),
+            }
+            tracking = {"tracking_number": order["tracking_number"], "status": tracking_status,
+                        "events": [tracking_event]}
+            db.execute("INSERT INTO tracking VALUES (?, ?)", (order["tracking_number"], json.dumps(tracking)))
+            ticket = {
+                "id": 5030 + offset, "customer_id": customer_id, "email": email,
+                "order_id": order_id, "subject": subject, "status": "open",
+                "scenario_tag": scenario_tag, **ticket_fields,
+                "messages": [{"from": "customer", "body": body}],
+            }
+            db.execute("INSERT INTO tickets VALUES (?, ?, ?)",
+                       (ticket["id"], customer_id, json.dumps(ticket)))

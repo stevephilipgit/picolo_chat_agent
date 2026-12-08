@@ -165,8 +165,10 @@ def _investigate_sync(state: AgentState, services: NodeServices) -> dict:
 def _policy_names(state: AgentState) -> list[str]:
     names = {"escalation"}
     intents = set(state.classification.intents)
-    if intents.intersection({"refund", "shipping_issue", "where_is_order"}):
+    if intents.intersection({"refund", "partial_refund", "shipping_issue", "where_is_order", "duplicate_charge", "chargeback"}):
         names.update({"shipping", "refunds"})
+    if "porch_theft" in intents:
+        names.add("shipping")
     if intents.intersection({"return", "exchange", "damaged_item", "wrong_item"}):
         names.update({"returns", "damaged_items"})
     if "exchange" in intents:

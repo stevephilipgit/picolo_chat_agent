@@ -61,7 +61,7 @@ def test_read_wrappers_over_real_http(live_mock_server):
         customer = tools.get_customer("customer1@example.com")
         assert customer.id == 1
         orders = tools.list_orders(customer.id)
-        assert len(orders) == 3
+        assert len(orders) == 4
         assert any(order.id == 1099 for order in orders)
         order = tools.get_order(1001)
         assert order.total_price.as_tuple().exponent <= -1
