@@ -18,7 +18,7 @@ def main() -> int:
     from agent.state import Classification
 
     main_model = os.getenv("GROQ_MODEL_MAIN", "openai/gpt-oss-120b")
-    fast_model = os.getenv("GROQ_MODEL_FAST", "llama-3.1-8b-instant")
+    fast_model = os.getenv("GROQ_MODEL_FAST", "openai/gpt-oss-20b")
     backup_model = os.getenv("GROQ_MODEL_BACKUP", "openai/gpt-oss-20b")
     configured = list(dict.fromkeys((main_model, fast_model, backup_model)))
     client = GroqLLM(api_key=api_key, model=main_model, fast_model=fast_model)

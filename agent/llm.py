@@ -333,7 +333,7 @@ class GroqLLM:
             raise LLMCallError("Install openai to use Groq provider.")
         self._api_key = api_key or os.getenv("GROQ_API_KEY")
         self._model = model or os.getenv("GROQ_MODEL_MAIN") or os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
-        self._fast_model = fast_model or os.getenv("GROQ_MODEL_FAST") or self._model
+        self._fast_model = fast_model or os.getenv("GROQ_MODEL_FAST", "openai/gpt-oss-20b")
         self._timeout = float(os.getenv("LLM_REQUEST_TIMEOUT_SECONDS", "20"))
         self._max_retries = int(os.getenv("LLM_MAX_RETRIES", "5"))
         self._backoff_factor = float(os.getenv("LLM_BACKOFF_FACTOR", "2"))
@@ -682,7 +682,7 @@ def build_llm(mode: str | None = None) -> LLM:
         return FallbackLLM([ReplayLLM()])
     if mode == "record":
         return RecordingLLM(primary)
-    backup_model = os.getenv("GROQ_MODEL_BACKUP")
+    backup_model = os.getenv("GROQ_MODEL_BACKUP", "openai/gpt-oss-20b")
     secondary = make(backup_model, backup_model) if backup_model else None
     chain: list[LLM] = [primary]
     if secondary is not None and secondary is not primary:

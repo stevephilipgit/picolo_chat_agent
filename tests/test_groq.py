@@ -232,6 +232,17 @@ def test_build_llm_uses_main_fast_backup_order(monkeypatch):
     assert llm._providers[0]._fast_model == "fast"
 
 
+def test_default_groq_models_match_supported_gpt_oss_defaults(monkeypatch):
+    for name in ("GROQ_MODEL_MAIN", "GROQ_MODEL_FAST", "GROQ_MODEL_BACKUP", "GROQ_MODEL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    llm = build_llm("live")
+    assert [provider._model for provider in llm._providers[:2]] == [
+        "openai/gpt-oss-120b", "openai/gpt-oss-20b",
+    ]
+    assert llm._providers[0]._fast_model == "openai/gpt-oss-20b"
+
+
 class _BoomLLM:
     def __init__(self):
         self.usage = []
