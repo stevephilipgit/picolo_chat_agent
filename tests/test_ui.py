@@ -62,9 +62,12 @@ def test_operator_ui_has_live_escalation_queue_and_human_reply_controls():
     assert "id=\"humanReplyForm\"" in html
     assert "id=\"operatorToken\"" not in html
     assert "id=\"approvalToken\"" not in html
+    assert 'id="resetSandbox"' in html
+    assert "Reset sandbox" in html
     assert "setInterval(() => { if (!document.hidden) connect(); }, 5000)" in source
     assert "human_owned" in source and "last_message" in source
     assert "'/operator/session'" in source
+    assert "Clear all local conversations" in source
     for endpoint in ("/takeover", "/messages"):
         assert endpoint in source
 

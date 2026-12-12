@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 from fastapi import FastAPI, Header, HTTPException, Request
@@ -731,8 +732,9 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
     async def reset_demo(x_approval_token: str | None = Header(default=None),
                          x_approver: str | None = Header(default=None)):
         require_approval(x_approval_token, x_approver)
-        if current_mode() != "demo":
-            raise HTTPException(400, "Demo reset is available only in demo mode.")
+        mock_host = urlparse(app.state.mock_url).hostname
+        if mock_host not in {"127.0.0.1", "localhost", "::1"}:
+            raise HTTPException(403, "Sandbox reset is limited to a local mock service.")
         if any(lock.locked() for lock in app.state.locks.values()) or app.state.run_store.running_ticket_ids():
             raise HTTPException(409, "Cannot reset while a ticket run is active.")
         if any(lock.locked() for lock in app.state.conversation_locks.values()):

@@ -123,10 +123,7 @@
 
   async function resetDemo() {
     clearError(errorBanner);
-    if ($('#modeBadge').textContent.toLowerCase() !== 'demo') {
-      resetRun();
-      return;
-    }
+    if (!window.confirm('Clear all local conversations, approvals, runs, mock orders and call history?')) return;
     try {
       await request('/demo/reset', { method: 'POST' });
       for (const key of Object.keys(localStorage)) {

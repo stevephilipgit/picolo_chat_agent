@@ -307,15 +307,26 @@ def test_demo_reset_makes_all_three_scenarios_repeatable(tmp_path, live_mock, mo
     assert fresh_conversation.status_code == 200
     stale_id = fresh_conversation.json()["conversation"]["id"]
     stale_token = fresh_conversation.json()["access_token"]
+    monkeypatch.setenv("LLM_MODE", "live")
     assert client.post("/demo/reset").status_code == 200
     assert client.get("/tickets/5902/run").status_code == 404
     assert client.get(f"/conversations/{stale_id}", headers={"X-Conversation-Token": stale_token}).status_code == 404
     assert httpx.get(f"{live_mock}/_calls").json() == []
+    monkeypatch.setenv("LLM_MODE", "demo")
     rerun = client.post("/tickets/process", json={"id": 5902})
     assert rerun.status_code == 200, rerun.text
     assert any(call["path"] == "/shopify/orders/1100/refunds"
                for call in httpx.get(f"{live_mock}/_calls").json())
     runtime.close()
+
+
+def test_sandbox_reset_refuses_nonlocal_mock_service(tmp_path, monkeypatch):
+    monkeypatch.setenv("LLM_MODE", "live")
+    client = api_client(RuntimeStub(tmp_path / "remote-mock-reset.db"))
+    client.app.state.mock_url = "https://example.invalid"
+    response = client.post("/demo/reset")
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Sandbox reset is limited to a local mock service."
 
 
 def test_approval_requires_configured_token_and_named_actor(tmp_path, monkeypatch):

@@ -210,7 +210,23 @@
     finally { button.disabled = false; }
   }
 
+  async function resetSandbox() {
+    if (!window.confirm('Clear all local conversations, approvals, runs, mock orders and call history?')) return;
+    const button = $('#resetSandbox'); button.disabled = true; clearError();
+    try {
+      await request('/demo/reset', { method: 'POST' });
+      state.selected = null;
+      for (const key of Object.keys(localStorage)) {
+        if (key === 'picolo_active_conversation' || key.startsWith('picolo_conversation_token_')) localStorage.removeItem(key);
+      }
+      $('#emptyDetail').classList.remove('hidden'); $('#detail').classList.add('hidden');
+      await connect();
+    } catch (error) { showError(error.message); }
+    finally { button.disabled = false; }
+  }
+
   $('#connect').addEventListener('click', connect); $('#refresh').addEventListener('click', connect);
+  $('#resetSandbox').addEventListener('click', resetSandbox);
   $('#takeoverButton').addEventListener('click', takeOver);
   $('#humanReplyForm').addEventListener('submit', sendHumanReply);
   connect();

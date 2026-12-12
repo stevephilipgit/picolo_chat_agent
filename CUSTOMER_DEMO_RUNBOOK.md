@@ -66,10 +66,11 @@ synthetic orders and saved conversations.
 
 ## Reset and evidence
 
-The workbench's reset control restores seeded mock data and clears all customer
-conversations, approval, run, checkpoint, and mock call-log state. The local
-browser uses server-side demo authorization. Reset is refused while a run or
-approval is active. Refresh the storefront after reset to discard its stale
+The workbench or support console's reset control restores seeded mock data and
+clears all customer conversations, approvals, runs, checkpoints, and mock call
+history. Reset is available in fake/demo/replay/live model modes while the
+integration target remains a loopback mock server; it is refused while work or
+an approval is active. Refresh the storefront after reset to discard its stale
 conversation token.
 Use the console's call log to verify which mock operations actually happened.
 An action is labeled completed only after the corresponding mock write
