@@ -7,3 +7,4 @@
 - **SHIP-6**: A delivered shipment disputed by the customer requires human review of delivery evidence.
 - **SHIP-7**: A parcel returned to sender may be reshipped after the address is confirmed; otherwise escalate for address review.
 - **SHIP-8**: A reported porch theft requires human review of delivery evidence.
+- **SHIP-9**: For a verified status inquiry on an unfulfilled order with processing or label-created status, report that it is being prepared and that no carrier movement or delivery estimate is available yet. Do not promise a ship or delivery date.

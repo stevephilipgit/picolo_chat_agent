@@ -20,13 +20,17 @@ def reply(state: AgentState, services: NodeServices) -> dict:
                              if message.get("from") == "support")
         payload = {
             "ticket": state.ticket.normalized.model_dump(),
+            "confirmed_evidence": state.evidence.model_dump(mode="json"),
+            "policy_result": state.policy_result.model_dump(mode="json") if state.policy_result else None,
             "decision": state.decision.model_dump(mode="json"),
             "action_result": state.action_result.model_dump(mode="json"),
             "prior_contacts": prior_contacts,
         }
         system_prompt = (
             "Write a concise, empathetic customer reply. Acknowledge previous contacts when present, "
-            "state only confirmed actions, and give a clear next step. Do not reveal internal policy, risk, or fraud data."
+            "use confirmed_evidence for factual status answers, and state only confirmed actions. "
+            "Never invent a carrier scan, ship date, or delivery estimate; say when the evidence has no estimate. "
+            "Give a clear next step. Do not reveal internal policy, risk, or fraud data."
         )
         draft = state.reply.draft or services.llm.generate_text(
             "reply", system_prompt, payload, services.settings.reply,

@@ -182,6 +182,21 @@ def _shipment(e: PolicyEvidence) -> PolicyResult | None:
     return None
 
 
+def _shipment_status_inquiry(e: PolicyEvidence, c: Classification) -> PolicyResult | None:
+    """Answer a read-only shipping status question from confirmed order state."""
+    if not set(c.intents).intersection({"where_is_order", "shipping_issue"}):
+        return None
+    if e.fulfillment_status not in {"unfulfilled", "pending"}:
+        return None
+    if e.tracking_status not in {"processing", "label_created"}:
+        return None
+    return _result(
+        Resolution.reply_only,
+        "SHIP-9",
+        "The verified order is still being prepared and has no carrier movement to estimate.",
+    )
+
+
 def _refund(e: PolicyEvidence) -> PolicyResult | None:
     if e.days_since_delivery is None:
         return None
@@ -256,7 +271,8 @@ def evaluate_policy(evidence: PolicyEvidence, classification: Classification, *,
     special = _special_requests(evidence, classification)
     if special is not None:
         return special
-    for outcome in (_shipment(evidence), _fulfillment(evidence, classification),
+    for outcome in (_shipment(evidence), _shipment_status_inquiry(evidence, classification),
+                    _fulfillment(evidence, classification),
                     _exchange(evidence, classification),
                     _item_issue(evidence, classification),
                     _return(evidence, classification),

@@ -264,6 +264,8 @@ def test_reply_linter_passes_first_draft():
     result = reply(current, services(llm))
     assert result["reply"].linter_passed is True
     assert len(llm.calls) == 1
+    assert "confirmed_evidence" in llm.calls[0]["payload"]
+    assert "policy_result" in llm.calls[0]["payload"]
 
 
 def test_reply_regenerates_once_after_lint_failure():

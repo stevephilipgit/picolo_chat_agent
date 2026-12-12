@@ -59,6 +59,18 @@ def test_policy_scenarios(changes, intents, resolution, rule):
     assert rule in result.rule_ids
 
 
+@pytest.mark.parametrize("tracking_status", ["processing", "label_created"])
+def test_unfulfilled_shipping_status_inquiry_is_answerable_without_eta(tracking_status):
+    result = run(
+        ev(fulfillment_status="unfulfilled", tracking_status=tracking_status,
+           days_since_delivery=None, days_since_scan=None),
+        classify("where_is_order"),
+    )
+    assert result.resolution == Resolution.reply_only
+    assert result.rule_ids == ["SHIP-9"]
+    assert "no carrier movement" in result.reasons[0]
+
+
 
 
 def test_sample_ticket_expected_resolution_is_explicit():
