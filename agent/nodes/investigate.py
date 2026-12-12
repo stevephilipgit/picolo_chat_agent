@@ -44,6 +44,7 @@ def _investigate_sync(state: AgentState, services: NodeServices) -> dict:
     started = time.monotonic()
     max_calls = min(8, services.investigation_max_tool_calls)
     calls = 0
+    tools_used: list[str] = []
     evidence = EvidenceBundle()
     facts: dict[str, Any] = {}
 
@@ -97,6 +98,7 @@ def _investigate_sync(state: AgentState, services: NodeServices) -> dict:
         else:
             raise ValueError(f"Investigation requested a non-read or unknown tool: {tool_name}")
         calls += 1
+        tools_used.append(tool_name)
         facts[tool_name] = _json_value(result)
         if time.monotonic() - started >= services.investigation_timeout_seconds:
             raise TimeoutError("Investigation exceeded its hard time budget.")
@@ -123,7 +125,11 @@ def _investigate_sync(state: AgentState, services: NodeServices) -> dict:
         if len(matching) == 1:
             evidence.resolved_order_id = matching[0].id
 
-    if customer_id is not None and calls < max_calls:
+    intents = set(state.classification.intents)
+    needs_contact_history = bool(intents.intersection({
+        "refund", "partial_refund", "duplicate_charge", "chargeback", "legal_threat",
+    }))
+    if needs_contact_history and customer_id is not None and calls < max_calls:
         call("get_ticket_history", customer_id=int(customer_id))
     order_id = state.classification.order_id or evidence.resolved_order_id
     order = next((fact.value for fact in evidence.orders
@@ -132,10 +138,19 @@ def _investigate_sync(state: AgentState, services: NodeServices) -> dict:
         order_model = call("get_order", order_id=order_id)
         order = _json_value(order_model)
     if order_id is not None and order is not None and calls < max_calls:
-        if evidence.fulfillment is None:
+        needs_fulfillment = bool(intents.intersection({
+            "where_is_order", "shipping_issue", "refund", "partial_refund", "return", "exchange",
+            "damaged_item", "wrong_item", "cancel", "address_change", "subscription_cancel",
+            "subscription_pause",
+        }))
+        needs_tracking = bool(intents.intersection({
+            "where_is_order", "shipping_issue", "refund", "partial_refund", "return", "exchange",
+            "damaged_item", "wrong_item", "porch_theft", "international_shipping",
+        }))
+        if needs_fulfillment and evidence.fulfillment is None:
             call("get_fulfillment", order_id=order_id)
         tracking_no = order.get("tracking_number")
-        if tracking_no and evidence.tracking is None and calls < max_calls:
+        if needs_tracking and tracking_no and evidence.tracking is None and calls < max_calls:
             call("get_tracking", tracking_no=tracking_no)
 
     for name in _policy_names(state):
@@ -144,7 +159,8 @@ def _investigate_sync(state: AgentState, services: NodeServices) -> dict:
 
     if not services.investigation_llm_loop:
         return audited(state, "investigate", {"evidence": evidence},
-                       f"collected {calls} read tool results and {len(evidence.policy_chunks)} policy chunks; LLM loop disabled")
+                       f"read_only_tools={','.join(tools_used)}; collected {calls} results and "
+                       f"{len(evidence.policy_chunks)} policy chunks; LLM loop disabled")
 
     while True:
         if time.monotonic() - started >= services.investigation_timeout_seconds:
@@ -166,16 +182,17 @@ def _investigate_sync(state: AgentState, services: NodeServices) -> dict:
             raise ValueError("Investigation step must be done or name one allowed read tool.")
         call(step.tool_name, **step.arguments)
     return audited(state, "investigate", {"evidence": evidence},
-                   f"collected {calls} read tool results and {len(evidence.policy_chunks)} policy chunks")
+                   f"read_only_tools={','.join(tools_used)}; collected {calls} results and "
+                   f"{len(evidence.policy_chunks)} policy chunks")
 
 
 def _policy_names(state: AgentState) -> list[str]:
     names = {"escalation"}
     intents = set(state.classification.intents)
-    if intents.intersection({"refund", "partial_refund", "shipping_issue", "where_is_order", "duplicate_charge", "chargeback"}):
-        names.update({"shipping", "refunds"})
-    if "porch_theft" in intents:
+    if intents.intersection({"shipping_issue", "where_is_order", "porch_theft", "international_shipping"}):
         names.add("shipping")
+    if intents.intersection({"refund", "partial_refund", "duplicate_charge", "chargeback"}):
+        names.add("refunds")
     if intents.intersection({"return", "exchange", "damaged_item", "wrong_item"}):
         names.update({"returns", "damaged_items"})
     if "exchange" in intents:

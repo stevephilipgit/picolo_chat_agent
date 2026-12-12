@@ -156,6 +156,22 @@ def test_investigator_uses_read_tools_and_attaches_source_refs():
     assert result["audit"][-1].node == "investigate"
 
 
+def test_status_inquiry_selects_and_traces_only_relevant_read_tools():
+    current = state(body="Where is my order?")
+    current.classification = current.classification.model_copy(update={"intents": ["where_is_order"]})
+    reader = StubReadTools()
+    result = investigate(current, services(FakeLLM(), reader, investigation_llm_loop=False))
+
+    used = [name for name, _argument in reader.calls]
+    assert "get_customer" in used
+    assert "get_order" in used
+    assert "get_fulfillment" in used
+    assert "get_tracking" in used
+    assert "get_ticket_history" not in used
+    assert all(name not in {"send_reply", "refund_order", "cancel_order", "escalate_ticket"} for name in used)
+    assert "read_only_tools=" + ",".join(used) in result["audit"][-1].output_summary
+
+
 def test_investigator_llm_loop_disabled_by_default_setting_keeps_code_fetching():
     llm = FakeLLM()
     reader = StubReadTools()
