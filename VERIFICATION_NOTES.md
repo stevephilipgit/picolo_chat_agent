@@ -6,7 +6,7 @@
 |---|---|
 | `python -m compileall -q agent mock_server evals tests` using `.venv_sprint` | Passed (no output) |
 | `node --check ui/app.js` | Passed (no output) |
-| `python -m pytest -q` using `.venv_sprint` | **193 passed, 1 skipped, 3 warnings in 25.20s** |
+| `python -m pytest -q` using `.venv_sprint` | **193 passed, 1 skipped, 3 warnings in 25.33s** |
 | `git diff --check` | Passed (no whitespace errors) |
 | `curl.exe ... http://127.0.0.1:8081/ui/` | HTTP 200, `text/html; charset=utf-8` |
 | `curl.exe ... http://127.0.0.1:8081/health` | HTTP 200 |
@@ -22,7 +22,7 @@ Pytest tail:
 ... Starlette anyio BlockingPortal deprecation ...
 ... websockets legacy deprecation ...
 ... Uvicorn WebSocketServerProtocol deprecation ...
-193 passed, 1 skipped, 3 warnings in 25.20s
+193 passed, 1 skipped, 3 warnings in 25.33s
 ```
 
 The one skip is a conditional live-provider test; this handoff made no live
