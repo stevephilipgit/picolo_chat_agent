@@ -68,6 +68,24 @@ def api_client(runtime):
     return client
 
 
+def test_app_lifespan_closes_owned_runtime_but_not_injected_runtime(tmp_path, monkeypatch):
+    monkeypatch.setenv("AGENT_DATABASE_PATH", str(tmp_path / "owned-agent.db"))
+    monkeypatch.setenv("LLM_MODE", "fake")
+    owned_app = create_app()
+    owned_runtime = owned_app.state.runtime
+    with TestClient(owned_app) as client:
+        assert client.get("/health").status_code == 200
+    with pytest.raises(sqlite3.ProgrammingError):
+        owned_runtime._connection.execute("SELECT 1")
+
+    injected_runtime = GraphRuntime(str(tmp_path / "injected-agent.db"), llm=FakeLLM())
+    injected_app = create_app(injected_runtime)
+    with TestClient(injected_app) as client:
+        assert client.get("/health").status_code == 200
+    assert injected_runtime._connection.execute("SELECT 1").fetchone() == (1,)
+    injected_runtime.close()
+
+
 @pytest.fixture(scope="module")
 def live_mock(tmp_path_factory):
     database = tmp_path_factory.mktemp("agent-api-mock") / "mock.db"

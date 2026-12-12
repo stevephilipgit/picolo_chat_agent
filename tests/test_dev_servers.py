@@ -40,3 +40,6 @@ def test_dev_launchers_delegate_to_environment_loading_supervisor():
     supervisor = (root / "scripts" / "dev_servers.py").read_text(encoding="utf-8")
     assert 'load_env_file(ROOT / ".env")' in supervisor
     assert "env=os.environ.copy()" in supervisor
+    assert "Customer storefront: http://127.0.0.1:8081/" in supervisor
+    assert "Support operator console: http://127.0.0.1:8081/operator" in supervisor
+    assert "Engineering workbench: http://127.0.0.1:8081/ui/" in supervisor

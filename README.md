@@ -7,6 +7,21 @@ LangGraph, SQLite, deterministic policy rules, the existing LLM abstraction,
 and local mock commerce/helpdesk services. It has a customer storefront/chat
 and a separate support-operations console.
 
+## Repository structure
+
+| Path | Responsibility |
+|---|---|
+| `agent/api.py` | The single agent API app, customer sessions, operator routes, direct ticket processing, approvals, and static UI routing |
+| `agent/graph.py`, `agent/nodes/` | The single LangGraph ticket execution pipeline |
+| `agent/policy_engine.py`, `agent/nodes/guardrail.py` | Deterministic policy outcome and separate write-safety checks |
+| `agent/approvals.py`, `agent/conversations.py`, `agent/runs.py` | Agent-owned SQLite tables for approval, customer session, and run state |
+| `agent/tools/` | HTTP clients for mock read and write integrations |
+| `mock_server/main.py`, `mock_server/routers/` | One mock-service app composed from domain routers |
+| `mock_server/db.py`, `mock_server/seed.py`, `mock_server/data/policies/` | Mock SQLite schema, canonical seed records, and policy source documents |
+| `ui/` | The vanilla JavaScript storefront, operator console, and engineering workbench; no frontend build step |
+| `tests/`, `evals/` | One pytest suite and the scripted evaluation runner/fixtures |
+| `scripts/dev_servers.py` | Shared two-server startup supervisor used by both development launchers |
+
 ## Run it
 
 Python 3.11+ is required. Start both servers with one command:
@@ -20,13 +35,17 @@ Python 3.11+ is required. Start both servers with one command:
 The mock service listens at http://127.0.0.1:8000 and the agent at
 http://127.0.0.1:8081. Open http://127.0.0.1:8081/ for the customer
 storefront/chat and http://127.0.0.1:8081/operator for the support console.
-The older engineering console remains at http://127.0.0.1:8081/ui/.
+The engineering workbench is at http://127.0.0.1:8081/ui/; it runs direct
+ticket cases and exposes node-level graph diagnostics. These three pages are
+route-specific views in the same `ui/` source tree and API process, not
+separate backend or frontend projects.
 Agent API docs are at http://127.0.0.1:8081/docs; mock API docs are at
 http://127.0.0.1:8000/docs. The scripts create `.venv` and install the pinned
 requirements on first run. `scripts/dev.ps1` and `scripts/dev.sh` read local
 `.env` assignments into the child server processes without printing values;
 existing shell variables take precedence. The application itself does not
-read `.env`. Data defaults to `data/picolo.db` and `agent_data/agent.db`.
+read `.env`. Environment variable names and safe defaults are listed in
+`.env.example`. Data defaults to `data/picolo.db` and `agent_data/agent.db`.
 
 For the deterministic customer walkthrough, set `LLM_MODE=demo` in the shell
 or local `.env`; the prepared 5901–5903 stories use scripted offline responses.
@@ -47,20 +66,21 @@ the two-server scripts above.
 
 | Service | Endpoints |
 |---|---|
-| Shopify | GET /shopify/customers?email=, GET /shopify/customers/{id}, GET /shopify/customers/{id}/orders |
-| Shopify | GET /shopify/orders/{id}, GET /shopify/orders/{id}/fulfillments, POST /shopify/orders/{id}/refunds (idempotency-key header) |
-| Shopify | POST /shopify/orders/{id}/replacements, POST /shopify/orders/{id}/cancel |
-| Carrier | GET /carrier/tracking/{tracking_no} |
-| Gorgias | GET /gorgias/tickets/{id}, GET /gorgias/customers/{id}/tickets, POST /gorgias/tickets/{id}/messages, POST /gorgias/tickets/{id}/escalate |
-| Policies | GET /policies, GET /policies/{name} |
+| Agent customer API | GET `/catalog`; POST `/conversations`; GET `/conversations/{id}` and `/status`; POST `/conversations/{id}/messages`; GET `/customers/{id}/workspace` |
+| Agent operator API | GET `/operator/conversations`, `/operator/conversations/{id}`, `/operator/calls`; POST `/tickets/process`; GET `/tickets`, `/tickets/{id}/trace`, `/approvals`, `/evals/scorecard` |
+| Agent UI | `/` storefront/chat; `/operator` support inbox; `/ui/` engineering workbench |
+| Shopify mock | GET `/shopify/products`, customers, orders, and fulfillments; idempotent POST refund, replacement, cancel, and address writes |
+| Carrier mock | GET `/carrier/tracking/{tracking_no}` |
+| Gorgias mock | GET ticket/customer history; POST ticket/customer messages and escalation |
+| Policies/mock diagnostics | GET `/policies`, `/policies/{name}`, `/_calls`; local reset routes for demos/evals |
 
 ## Evals
 
-Run all 40 scripted cases through the real graph and mock APIs. Start a mock
-server first; for an isolated run use the same database path for the runner
-and server, and point `MOCK_API_BASE_URL` at that server:
+Run all 40 scripted cases through the real graph and mock APIs after starting
+the two development servers with the command above. The runner and mock
+service use the same default mock database path:
 
-    .\.venv_sprint\Scripts\python.exe evals\run.py --mode fake
+    python evals/run.py --mode fake
 
 This is a plumbing check only. **FakeLLM: plumbing only**; its zero token
 usage does not measure a provider, and its accuracy is not evidence of live
@@ -233,9 +253,15 @@ Money is stored and evaluated as integer cents. Thresholds live in agent/policy_
 
 ReadTools and WriteTools use the shared synchronous ApiClient in agent/tools/client.py. The client uses HTTPX, a 5-second default timeout, and exponential backoff for timeouts, transport errors, and server errors. Write methods require a nonblank idempotency_key; the read module has no imports from the write module. Tool tests start the mock API with Uvicorn and use real HTTP.
 
-## UI
+## Route-specific UI pages
 
-The UI at `/ui/` provides:
+- `/` and `/shop` serve the customer storefront, catalogue, and chat.
+- `/operator` serves the customer conversation inbox and support operations.
+- `/ui/` serves the engineering workbench for direct ticket runs and graph
+  diagnostics. It shares the agent API and `ui/` source tree with the other
+  pages; it is not a second agent application.
+
+The engineering workbench provides:
 
 - Ticket picker with seeded tickets and a separate demo list
 - Run button to execute the pipeline live

@@ -6,6 +6,7 @@
 flowchart TD
     Browser[Browser] --> Storefront[Vanilla JS storefront + chat at /]
     Browser --> OperatorUI[Protected support console at /operator]
+    Browser --> Workbench[Engineering workbench at /ui]
     Storefront -->|catalog, conversation, workspace APIs| AgentAPI[Agent FastAPI :8081]
     OperatorUI -->|operator-token protected inbox, trace, approvals| AgentAPI
     AgentAPI -->|bounded request in threadpool| Runtime[GraphRuntime]
@@ -62,7 +63,11 @@ flowchart TD
     LLMRouter --> Groq[Groq OpenAI-compatible API in live or record mode]
 ```
 
-The storefront and support console are served by the agent API on port 8081.
+The storefront, support console, and engineering workbench are route-specific
+pages served from the single `ui/` source tree by the agent API on port 8081:
+`/` for customers, `/operator` for conversation operations, and `/ui/` for
+direct ticket runs and graph diagnostics. They share one API process and one
+static frontend root; no frontend build or alternate app server exists.
 The storefront can read the seeded catalogue and create a conversation after
 verifying a demo scenario or an email/order pair. A random conversation
 capability is returned once and only its SHA-256 hash is stored. Messages,

@@ -1,10 +1,9 @@
 """HTTP API for running and inspecting the local Picolo agent."""
 import asyncio
-import hashlib
+from contextlib import asynccontextmanager
 import hmac
 import json
 import os
-import secrets
 from pathlib import Path
 from typing import Any
 
@@ -52,12 +51,6 @@ class CustomerMessageRequest(BaseModel):
     client_message_id: str = Field(min_length=8, max_length=100)
 
 
-class DemoScenario(BaseModel):
-    id: int
-    ticket: dict[str, Any]
-    expected_resolution: str
-
-
 def _demo_llm(ticket_id: int, reply_override: str | None = None) -> FakeLLM:
     from evals.fake_scripts import SAFE_REPLY
     intents = {5901: ["cancel"], 5902: ["refund"], 5903: ["refund"]}[ticket_id]
@@ -93,7 +86,17 @@ def _generic_demo_llm(ticket: dict[str, Any]) -> FakeLLM:
 
 
 def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
-    app = FastAPI(title="Picolo Agent API", version="1.1")
+    owns_runtime = runtime is None
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        try:
+            yield
+        finally:
+            if owns_runtime:
+                app.state.runtime.close()
+
+    app = FastAPI(title="Picolo Agent API", version="1.1", lifespan=lifespan)
     db_path = Path(os.getenv("AGENT_DATABASE_PATH", str(ROOT / "agent_data" / "agent.db")))
     if not db_path.is_absolute():
         db_path = ROOT / db_path

@@ -64,7 +64,9 @@ def run_servers() -> int:
         for command in commands:
             processes.append(subprocess.Popen(command, cwd=ROOT, env=os.environ.copy()))
         print("Mock API: http://127.0.0.1:8000")
-        print("Agent UI: http://127.0.0.1:8081/ui/")
+        print("Customer storefront: http://127.0.0.1:8081/")
+        print("Support operator console: http://127.0.0.1:8081/operator")
+        print("Engineering workbench: http://127.0.0.1:8081/ui/")
         print("Press Ctrl+C to stop both servers.")
         while True:
             for process in processes:

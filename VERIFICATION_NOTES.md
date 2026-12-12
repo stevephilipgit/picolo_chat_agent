@@ -103,3 +103,44 @@ database (`data/customer_eval.db`, mock API port 8002):
 This is explicitly a plumbing-only scorecard. FakeLLM reports zero provider
 tokens and does not measure model quality. The updated measurements are
 stored in `evals/scorecard.json` and reflected in the README.
+
+## Repository cleanup verification — 12 December 2026
+
+Commands executed after the cleanup changes:
+
+```text
+.venv_sprint\Scripts\python.exe -m pytest -q tests/test_api.py::test_app_lifespan_closes_owned_runtime_but_not_injected_runtime tests/test_dev_servers.py
+4 passed, 1 warning in 2.06s
+
+.venv_sprint\Scripts\python.exe -m pytest -q
+201 passed, 1 skipped, 3 warnings in 37.80s
+
+.venv_sprint\Scripts\python.exe -m compileall -q agent mock_server evals tests
+node --check ui/storefront.js
+node --check ui/operator.js
+node --check ui/app.js
+git diff --check
+```
+
+The install check `.venv_sprint\Scripts\python.exe -m pip install -r
+requirements.txt` exited 0 with dependencies already satisfied; `pip check`
+reported `No broken requirements found.` The `python-dotenv` dependency was
+removed because the project has no dotenv package imports and the tested
+stdlib loader owns local env loading.
+
+Temporary-database app startup output:
+
+```text
+mock app startup: 200
+agent app /health: HTTP 200
+agent app /: HTTP 200
+agent app /operator: HTTP 200
+agent app /ui/: HTTP 200
+catalogue: 6 products
+app shutdown: completed; temporary databases released
+```
+
+There is no frontend package manifest or build tool, so a frontend bundle
+build is not applicable; all three JavaScript entry points passed Node syntax
+checks. Demo journey regression tests remain in pytest: automatic refund,
+approval and revalidation, rejection, and identity-mismatch escalation.
