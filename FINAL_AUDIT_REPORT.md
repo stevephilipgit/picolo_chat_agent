@@ -91,3 +91,27 @@ package was available, so visual cross-browser behavior was not verified.
 - The clean ZIP excludes `.env`, databases, virtual environments, and local
   artifacts. Rotate any credential previously shared in an earlier project
   archive before using a live provider.
+
+## Customer storefront increment
+
+The original-based project now includes a customer storefront and a separate
+operator console. The storefront reads a six-item mock catalogue and supports
+persistent customer conversations, seeded orders with line items, a verified
+guest workspace, and the three repeatable demo stories. Customer conversation
+capabilities are high entropy and stored as hashes; verified guest email and
+order ID are checked against mock records. Operator-facing conversation,
+trace, approval, and call-log endpoints require an operator token. Approval
+and reset actions retain their additional approval token requirement.
+
+The three chat scenarios are exercised through TestClient, the actual graph,
+and the mock APIs. The full available suite result for this increment is
+`200 passed, 1 skipped, 3 warnings`. JavaScript syntax, Python compilation,
+and unsafe HTML sink checks passed. The skipped test is live-provider-only.
+No provider calls or Docker execution took place. Cross-browser visual
+testing is still outstanding because browser automation is not installed.
+
+The service remains a local/mock demonstration. The shared operator token is
+not production authentication or role separation, and there is no CSRF
+defense. Checkout is disabled. Do not enter real customer data. A production
+path still needs authenticated identities and authorization, a worker queue,
+monitoring, and real commerce/helpdesk adapters.

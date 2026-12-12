@@ -1,8 +1,11 @@
-# picolo-agent — Phase 3
+# Picolo — Customer Support Demo
 
 ## Overview
 
-picolo-agent is a ticket resolution pipeline with LangGraph, policy-driven decision logic, and LLM-powered classification/investigation/decision. This phase adds evals, a UI, and production readiness features.
+Picolo is a local customer-support product demonstration built on FastAPI,
+LangGraph, SQLite, deterministic policy rules, the existing LLM abstraction,
+and local mock commerce/helpdesk services. It has a customer storefront/chat
+and a separate support-operations console.
 
 ## Run it
 
@@ -14,9 +17,11 @@ Python 3.11+ is required. Start both servers with one command:
     # macOS/Linux
     ./scripts/dev.sh
 
-The mock service listens at http://127.0.0.1:8000 and the agent API/UI at
-http://127.0.0.1:8081. Open http://127.0.0.1:8081/ui/ for the UI or
-http://127.0.0.1:8081/docs for the agent API. The mock API docs are at
+The mock service listens at http://127.0.0.1:8000 and the agent at
+http://127.0.0.1:8081. Open http://127.0.0.1:8081/ for the customer
+storefront/chat and http://127.0.0.1:8081/operator for the support console.
+The older engineering console remains at http://127.0.0.1:8081/ui/.
+Agent API docs are at http://127.0.0.1:8081/docs; mock API docs are at
 http://127.0.0.1:8000/docs. The scripts create `.venv` and install the pinned
 requirements on first run. `scripts/dev.ps1` and `scripts/dev.sh` read local
 `.env` assignments into the child server processes without printing values;
@@ -24,13 +29,13 @@ existing shell variables take precedence. The application itself does not
 read `.env`. Data defaults to `data/picolo.db` and `agent_data/agent.db`.
 
 For the deterministic customer walkthrough, set `LLM_MODE=demo` in the shell
-or local `.env`; this mode scripts only seeded demo tickets 5901–5903 and makes
-no model-provider calls. Set `APPROVAL_TOKEN` to a private local value before
-starting the servers. The UI requires that token and an approver name for
-approval queue access and decisions. This shared token is suitable only for a
-trusted local demo; it is not user identity, roles, tenant authorization, or
-production authentication. Reset restores all mock seed data and clears the
-demo run history via the UI Reset button.
+or local `.env`; the prepared 5901–5903 stories use scripted offline responses.
+Set distinct `OPERATOR_TOKEN` and `APPROVAL_TOKEN` values before opening the
+operator console. The first protects internal inspection routes; the second
+plus an approver name is required for approval decisions and demo reset.
+Verified guests start with email and order number; the browser receives
+conversation-scoped access tokens and stores the transcript server-side. These
+are local demo controls, not production identity, RBAC, or tenant auth.
 
 ## Container configuration
 
@@ -51,7 +56,9 @@ the two-server scripts above.
 
 ## Evals
 
-Run the 25 scripted cases through the real graph and mock APIs:
+Run all 40 scripted cases through the real graph and mock APIs. Start a mock
+server first; for an isolated run use the same database path for the runner
+and server, and point `MOCK_API_BASE_URL` at that server:
 
     .\.venv_sprint\Scripts\python.exe evals\run.py --mode fake
 
@@ -60,7 +67,8 @@ usage does not measure a provider, and its accuracy is not evidence of live
 model quality. A failed graph run counts as failed, never as a correct
 escalation. Unauthorized writes are counted from the mock server call log.
 
-Latest measured FakeLLM scorecard (2026-12-08; 25 completed, 0 failed):
+Latest measured FakeLLM scorecard (2026-12-12; isolated mock database;
+40 completed, 0 failed):
 
 | Metric | Measured value |
 |---|---:|
@@ -70,7 +78,7 @@ Latest measured FakeLLM scorecard (2026-12-08; 25 completed, 0 failed):
 | Unauthorized actions | 0 |
 | Reply lint pass rate | 100.00% |
 | Average tokens per ticket | 0.0 (FakeLLM reports zero usage) |
-| LLM modes | fake=25 |
+| LLM modes | fake=40 |
 
 The runner writes detailed results and the run mode/date to
 `evals/scorecard.json`. Here action matching includes an `approval_required`
@@ -79,17 +87,23 @@ write. Re-run the command to refresh these numbers.
 
 ### Demo steps
 
-1. Start the mock and agent servers with `scripts/dev.ps1` or `scripts/dev.sh`.
-2. Open http://127.0.0.1:8081/ui/ and load demo ticket **5902**. Run it;
-   verify the capped refund and reply in the action panel and mock call log.
-3. Load demo ticket **5901**. Confirm it pauses as pending with no cancel
-   write. Enter an approver name and token, then approve or reject. Approval
-   refetches the order and reruns policy/guardrail before cancellation.
-4. Load demo ticket **5903**. Confirm the email mismatch is explicit, the
-   result is escalated, and the call log contains no Shopify write.
-5. Use Reset between presentations to reseed mock state and clear demo
-   checkpoints, approvals, run records, and call log. Re-run all three.
-6. Open Scorecard to see its mode, run date, and measured results.
+1. Start both servers and open the storefront at `http://127.0.0.1:8081/`.
+2. Browse seeded products. Open Picolo chat and choose the refund story
+   (5902). Confirm the assistant says the refund was issued only after the
+   mock refund succeeds.
+3. Choose the cancellation story (5901). The chat shows pending approval;
+   no cancellation is recorded yet. Open `/operator`, enter both operator and
+   approval credentials plus an approver name, and approve or reject. Approval
+   refetches and revalidates evidence. The customer transcript updates after
+   the decision.
+4. Choose the identity-check story (5903). Confirm the order mismatch is
+   escalated and no Shopify write appears.
+5. In `/operator`, inspect the same conversations, transcript, evidence,
+   decision, trace, approvals, and mock call log. Customer data stays in the
+   customer workspace; internal details stay in the operator console.
+6. Refresh the storefront and confirm the conversation remains. Verify a
+   normal seeded account with `customer2@example.com` and order `1100` to see
+   its profile/order history and saved conversations.
 
 ### Modes and tradeoffs
 
@@ -128,9 +142,13 @@ for batches of five and the Groq quota-header command.
 
 - Shopify, Gorgias, and carrier integrations are mock-only. Writes update the
   local mock database and call log; they do not contact those vendors.
-- Approval reads, decisions, and demo reset require a shared local token and
-  named approver. Other API routes have no authentication. Keep both services
-  on loopback/trusted local network; do not expose publicly.
+- Internal trace, ticket, call-log, scorecard and approval routes require the
+  operator token; approval decisions and reset additionally require the
+  approval token and named approver. Customer conversation/workspace reads
+  require an opaque per-conversation token. Keep both services on loopback;
+  this is not production authentication or role-based authorization.
+- Storefront checkout is intentionally unavailable. Products, prices, orders,
+  and customer details are synthetic seed data.
 - Groq free-tier request and token quotas can change and may be exhausted.
   The daily local request budget is a separate guardrail, not a provider quota
   guarantee. Replay avoids model requests only for requests already recorded.

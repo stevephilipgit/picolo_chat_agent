@@ -1,72 +1,64 @@
-# Picolo Customer Demo Runbook
+# Customer Demo Runbook
 
-## Demo promise
+## Start
 
-Picolo demonstrates ticket classification, evidence gathering from seeded
-mock systems, deterministic policy checks, safety gates, approval, and audit.
-All commerce/helpdesk effects are local mock operations. No real refund,
-cancellation, or customer message is sent.
+From the repository root, run `scripts/dev.ps1` on Windows or
+`./scripts/dev.sh` on macOS/Linux. The scripts create a virtual environment,
+install requirements, and start the mock integrations on port 8000 and the
+agent/storefront on port 8081. They load local `.env` assignments into the
+server child processes without printing their values; existing shell values
+take precedence. For the prepared offline stories, configure `LLM_MODE=demo`,
+`OPERATOR_TOKEN`, and `APPROVAL_TOKEN` in the shell or local `.env` before
+starting.
 
-## Setup
+Open the customer storefront at `http://127.0.0.1:8081/`. Open the separate
+support console at `http://127.0.0.1:8081/operator`. The storefront supports
+product browsing and a persistent support chat. Checkout is intentionally
+disabled; all catalogue and customer records are synthetic.
 
-1. Use Python 3.11 or 3.12 and install `requirements.txt` in a virtualenv.
-2. Set `LLM_MODE=demo` and `APPROVAL_TOKEN` in the server environment (or
-   local `.env`; the startup scripts load it into the child processes without
-   printing values). Do not distribute `.env`.
-3. Start both services with `scripts/dev.ps1` or `scripts/dev.sh`.
-4. Open `http://127.0.0.1:8081/ui/`. The mock service is on `:8000`.
-5. Enter the shared local approval token and approver name before opening the
-   Approvals page or approving/rejecting a request.
+## Repeatable customer journeys
 
-## Repeatable 6-minute walkthrough
+Use the prepared story links in the storefront chat. Each run follows the real
+LangGraph pipeline and the mock APIs. The customer sees only the reply and
+safe action status; the operator console exposes evidence, policy, trace, and
+the mock write log.
 
-### 5902 — automatic capped refund
+| Ticket | Expected journey | Verify |
+|---|---|---|
+| 5902 | Capped refund completes automatically | Customer message says refund only after mock refund succeeds; operator call log contains the refund and reply writes. |
+| 5901 | Cancellation pauses for approval | Before approval, no cancellation write exists. Approve to re-fetch evidence and cancel, or reject to send a rejection response without a commerce write. |
+| 5903 | Identity mismatch escalates | Customer receives a safe escalation response; mock log contains escalation/reply but no Shopify write. |
 
-Select demo ticket 5902 and run it. Show the ticket, delivered-order and
-tracking evidence, refund policy, identity check, guardrail, decision, reply,
-and the action result. In the call log verify `POST /shopify/orders/1100/refunds`
-and `POST /gorgias/tickets/5902/messages`, each with an idempotency key.
+For 5901, enter the configured operator token and approval token in the
+console, plus an approver display name. The API revalidates order evidence
+before approving a write. If evidence changes, approval is invalidated and no
+commerce write occurs. Approval and rejection are terminal; a conversation
+cannot be approved twice or rejected after approval.
 
-### 5901 — human approval with fresh evidence validation
+## Customer session behavior
 
-Select demo ticket 5901 and run it. It should pause as pending, with no
-cancellation in the call log. In Approvals, enter the approver name and token,
-then approve or reject. Approval refetches order/fulfillment/tracking evidence
-and reruns identity, policy, and guardrail. A changed order invalidates the
-approval and prevents the write. An approved unchanged request records the
-mock cancellation and customer reply. Rejection records no commerce write.
+The demo stories can be started directly. To open a normal customer workspace,
+provide the seeded account email and order number in chat. The API checks both
+against mock data and returns a high-entropy conversation capability. The
+browser retains the capability for the conversation; the database stores
+only its hash. Reopening the same verified customer rotates capabilities for
+their prior conversations and allows the customer workspace to show the
+synthetic orders and saved conversations.
 
-### 5903 — identity mismatch and escalation
+## Reset and evidence
 
-Select demo ticket 5903 and run it. Show the mismatch between ticket and
-order email, escalation decision, and Gorgias escalation/reply calls. Verify
-there is no Shopify write for order 1101.
+The support console's reset control restores seeded mock data and clears demo
+conversation, approval, run, checkpoint, and mock call-log state. Reset
+requires both local tokens and is refused while a run or approval is active.
+Use the console's call log to verify which mock operations actually happened.
+An action is labeled completed only after the corresponding mock write
+succeeds; blocked, escalated, pending, rejected, and invalidated outcomes are
+shown separately.
 
-## Reset and repeat
+## Limits
 
-Click Reset. In demo mode the UI calls the authenticated demo reset endpoint,
-which reseeds mock data and clears the three demo tickets' graph checkpoints,
-approval rows, run records, and write-call log. Then repeat the stories in any
-order. No manual database edits are needed.
-
-## Expected status meanings
-
-- **pending**: approval is waiting; the proposed commerce action has not run.
-- **approved**: human approval was recorded; a separate actual action result
-  is shown only after fresh validation and execution.
-- **rejected**: a human rejected the proposal; no commerce write is claimed.
-- **invalidated/blocked**: fresh validation prevented execution.
-- **escalated**: mock helpdesk escalation was executed; no commerce action is
-  implied.
-- **completed**: graph completed; inspect the actual action result and mock
-  call log to distinguish a write from a reply-only completion.
-- **failed**: graph/API failed; no successful action should be inferred.
-
-## Limitations
-
-Demo mode uses scripted FakeLLM responses only for these three ticket IDs; it
-does not measure model quality. The shared token is only a local demo gate,
-not role-based identity or production authorization. All integrations are
-mock-only; the app is not suitable for real customer data or public exposure.
-Production requires authenticated/authorized API access, queue/workers,
-monitoring, secret management, vendor adapters, and vendor-side idempotency.
+This is a loopback-only proof of concept. Shopify, Gorgias, and carrier access
+is mock-only; there is no checkout, production authentication, RBAC, CSRF
+protection, durable worker queue, or real vendor adapter. Do not enter real
+customer information. Fake/demo mode proves plumbing only and says nothing
+about live model quality. Browser automation is not included in this project.

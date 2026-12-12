@@ -53,3 +53,53 @@ evidence invalidation, token/approver checks, demo reset and mock call-log
 assertions. Mock tests cover refund/cancel/replacement idempotency and failed
 fulfilled-order cancellation. Browser automation is not installed, so
 cross-browser visual/interaction checks remain outstanding.
+
+## Customer storefront increment — 12 December 2026
+
+Commands executed from the original-based `picolo-agent` tree:
+
+```text
+.venv_sprint\Scripts\python.exe -m compileall -q agent mock_server evals tests
+node --check ui/storefront.js
+node --check ui/operator.js
+node --check ui/app.js
+.venv_sprint\Scripts\python.exe -m pytest -q tests/test_api.py tests/test_mock_server.py tests/test_ui.py
+.venv_sprint\Scripts\python.exe -m pytest -q
+git diff --check
+```
+
+Results:
+
+```text
+37 passed, 3 warnings in 37.15s
+200 passed, 1 skipped, 3 warnings in 40.81s
+```
+
+Compile and JavaScript syntax commands exited successfully with no output.
+Searching all `ui/` files for `innerHTML`, `outerHTML`, or
+`insertAdjacentHTML` found no matches. `git diff --check` exited successfully;
+Git printed only Windows line-ending normalization notices. The skipped case
+is conditional live-provider coverage. No live model or Docker command was
+run. API-level demo journey tests cover the three scripted tickets; browser
+visual automation remains unavailable and is not claimed as verified.
+
+The 40-scenario FakeLLM eval was also executed against an isolated mock
+database (`data/customer_eval.db`, mock API port 8002):
+
+```text
+| Metric | Value |
+|---|---:|
+| Mode | fake |
+| Scenarios | 40 completed / 0 failed / 40 total |
+| Resolution accuracy | 100.00% |
+| Action accuracy | 100.00% |
+| Correct escalation rate | 100.00% |
+| Unauthorized actions | 0 |
+| Reply lint pass rate | 100.00% |
+| Average tokens per ticket | 0.0 |
+| LLM modes | fake=40 |
+```
+
+This is explicitly a plumbing-only scorecard. FakeLLM reports zero provider
+tokens and does not measure model quality. The updated measurements are
+stored in `evals/scorecard.json` and reflected in the README.

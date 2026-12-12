@@ -38,3 +38,28 @@ on loopback or a trusted local network. The shared token is not role-based
 authorization. Run status is durable, but processing is still in-process and
 is not a queue/worker design. Browser automation and live-model quality are
 not established by this handoff.
+
+## Customer storefront and operator workspace
+
+- Added a seeded six-product catalogue with order line items and a customer
+  storefront at `/` with product browsing, a persistent chat, and account/order
+  workspace. Checkout remains deliberately unavailable.
+- Added persistent SQLite conversations/messages, client-message idempotency,
+  and conversation-scoped random capability tokens stored as hashes. Verified
+  guest access checks email plus order ID; workspace reads are customer scoped.
+- Added operator-only APIs and a separate `/operator` console. A configured
+  operator token is required for internal conversation, trace, approval,
+  scorecard, and mock-call inspection. Approval actions continue to require
+  the separate approval token and approver label.
+- Connected customer messages to the real graph and mock Gorgias inbound
+  message endpoint. Customer action cards report completion only after a
+  successful mock write; pending, rejected, blocked, and escalated states are
+  shown separately.
+- Added API tests for 5901 approval, 5902 refund, 5903 identity escalation,
+  verified guests, token rotation, persistent workspace, and cross-customer
+  access, plus catalogue and UI safety tests.
+- Replaced the demo runbook with storefront/operator walkthrough steps and
+  documented local-only security and integration limits.
+
+Verification for this increment: `200 passed, 1 skipped, 3 warnings` with the
+`.venv_sprint` interpreter. No live-provider calls or Docker commands were run.

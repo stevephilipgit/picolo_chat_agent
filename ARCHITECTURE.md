@@ -4,10 +4,12 @@
 
 ```mermaid
 flowchart TD
-    Browser[Browser] --> UI[Vanilla JS UI at /ui]
-    UI -->|POST /tickets/process, reads, approvals| AgentAPI[Agent FastAPI :8081]
+    Browser[Browser] --> Storefront[Vanilla JS storefront + chat at /]
+    Browser --> OperatorUI[Protected support console at /operator]
+    Storefront -->|catalog, conversation, workspace APIs| AgentAPI[Agent FastAPI :8081]
+    OperatorUI -->|operator-token protected inbox, trace, approvals| AgentAPI
     AgentAPI -->|bounded request in threadpool| Runtime[GraphRuntime]
-    AgentAPI -->|GET /ui, /health, /tickets, /trace, /approvals, /evals/scorecard| UI
+    AgentAPI --> CustomerStore[(agent_data/agent.db conversations + messages)]
 
     Runtime --> Ingest[ingest: normalize and validate ticket]
     Ingest --> Classify[classify: LLM intent and order]
@@ -29,8 +31,8 @@ flowchart TD
 
     Act --> Reply[reply draft]
     Escalate --> Reply
-    Rejected --> Audit[audit trace]
-    Invalidated --> Audit
+    Rejected --> Reply
+    Invalidated --> Reply
     Reply --> Lint[lint reply]
     Lint -->|fails once| Regenerate[regenerate once]
     Regenerate --> Lint
@@ -44,10 +46,12 @@ flowchart TD
     Escalate -->|write HTTP + idempotency key| Mock
     Deliver -->|write HTTP + idempotency key| Mock
     Mock --> MockDB[(data/picolo.db)]
+    MockDB --> Catalog[Seeded product catalogue + order line items]
     Mock --> CallLog[GET /_calls and reset]
     Runtime --> Checkpoint[(Agent checkpoint SQLite)]
     Pause --> ApprovalDB[(agent_data/agent.db ApprovalStore)]
     AgentAPI --> RunStore[(agent_data/agent.db durable ticket run status)]
+    CustomerStore --> SessionToken[Hashed conversation capability tokens]
 
     LLMRouter[LLM mode router: demo / fake / replay / record / live] -.-> Classify
     LLMRouter -.-> Decide
@@ -58,19 +62,29 @@ flowchart TD
     LLMRouter --> Groq[Groq OpenAI-compatible API in live or record mode]
 ```
 
-The agent API and mock service are separate processes. The browser talks to
-the agent API on port 8081; graph read and write tools call the mock service
-on port 8000. The mock service owns `data/picolo.db`, including its write-call
-log. The agent owns approval and checkpoint state under `agent_data/`.
+The storefront and support console are served by the agent API on port 8081.
+The storefront can read the seeded catalogue and create a conversation after
+verifying a demo scenario or an email/order pair. A random conversation
+capability is returned once and only its SHA-256 hash is stored. Messages,
+conversation status, linked mock ticket, and latest safe action summary are
+durable in the agent's SQLite database. Customer routes return only their
+conversation and verified workspace; internal trace and call-log routes
+require the operator token. Approval mutations additionally require the
+approval token and a named approver.
+
+Graph read/write tools still call the separate mock service on port 8000. The
+mock owns `data/picolo.db`, including seeded customers, products, orders,
+tickets, line items, idempotency responses, and the write-call log.
 
 The API also persists per-ticket run status and responses in the agent SQLite
 database. A per-ticket async lock prevents concurrent duplicate runs in one
 API process, and a SQLite primary-key reservation arbitrates duplicate starts
 across processes. These demo controls are not a distributed job queue. The
 prepared `demo` LLM mode is restricted to ticket IDs 5901, 5902, and 5903 and
-uses deterministic scripts without network calls. The UI exposes the demo
-reset route, which is authorized with the shared local approval token and
-restores the mock seed plus graph, approval, run, and call-log state.
+uses deterministic scripts without network calls. The protected operator
+console exposes the demo reset route, which restores mock seed data and clears
+demo conversation, graph, approval, run, and call-log state. Reset is rejected
+while conversation processing or demo approvals are active.
 
 ## Pipeline and policy order
 
@@ -93,6 +107,8 @@ latency, model/usage where applicable, branch, rule IDs, and errors.
 ## Model modes
 
 - `fake`: deterministic scripts for tests and the 40-scenario plumbing eval.
+- `demo`: scripted responses for the three prepared storefront journeys; no
+  provider calls.
 - `replay`: run the real graph using stored raw responses; cache misses fail
   loudly in evals/tests and fail safely in the API.
 - `record`: call the configured provider and persist raw response, usage, and
@@ -124,8 +140,12 @@ only, not a quality measure.
 
 - Shopify, Gorgias, and carrier adapters are mock-only. No real vendor system
   is contacted by this graph.
-- The API currently has no authentication or authorization layer and is for
-  trusted local use only.
+- Operator inspection routes use a shared local operator token; approvals and
+  reset require an additional approval token and actor label. Customer
+  conversation access uses opaque per-conversation capabilities. These
+  controls are not production identity, RBAC, tenant authorization, or CSRF
+  protections; keep the app loopback-only.
+- Checkout is intentionally disabled. Catalogue and orders are synthetic.
 - Reply lint runs before delivery, regenerates once, then falls back to a
   safe template. The mock call log supports audit and unauthorized-write evals.
 - Production use requires authenticated API access, a durable queue and worker
