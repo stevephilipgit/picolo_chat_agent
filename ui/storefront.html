@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f4ee"><title>Fieldnotes Supply — thoughtful things for everyday</title>
+  <link rel="stylesheet" href="/ui/storefront.css"><script src="/ui/storefront.js" defer></script>
+</head>
+<body>
+  <div class="announcement">A little more care in the everyday <span>·</span> Free shipping on orders over $75</div>
+  <header class="store-header">
+    <a class="store-brand" href="/" aria-label="Fieldnotes Supply home"><span class="brand-leaf">f.</span><span>fieldnotes <b>supply</b></span></a>
+    <nav aria-label="Store navigation"><a href="#shop">Shop</a><a href="#story">Our approach</a><button id="ordersLink" type="button">My orders</button></nav>
+    <div class="header-actions"><button id="accountButton" class="account-button" type="button"><span class="account-icon">◌</span><span id="accountLabel">Your account</span></button><button class="bag-button" aria-label="Shopping bag, checkout unavailable" type="button">Bag <span>0</span></button></div>
+  </header>
+  <main>
+    <section class="hero">
+      <div class="hero-copy"><p class="eyebrow">GOOD THINGS, MADE TO LAST</p><h1>Make room for<br><em>the everyday.</em></h1><p>Useful, beautifully considered pieces for home, outside, and everywhere in between.</p><a class="button dark" href="#shop">Explore the collection <span>↘</span></a><div class="hero-note"><span class="note-dot"></span> Thoughtful goods. Friendly, human support.</div></div>
+      <div class="hero-art" role="img" aria-label="Illustrated collection of everyday home and travel goods"><div class="art-sun"></div><div class="art-card art-card-one"><img src="/ui/images/cloud-hoodie.svg" alt=""><span>soft layers</span></div><div class="art-card art-card-two"><img src="/ui/images/ceramic-mug.svg" alt=""><span>slow mornings</span></div><div class="art-caption">A slower kind of good.</div></div>
+    </section>
+    <section class="shop-section" id="shop"><div class="section-heading"><div><p class="eyebrow">THE FIELDNOTES EDIT</p><h2>Made for your kind of day.</h2></div><p class="section-aside">Small comforts, useful details, and pieces that find their way into the everyday.</p></div>
+      <div class="category-row" id="categories" aria-label="Filter products"></div><div id="catalog" class="product-grid" aria-live="polite"><p class="quiet">Loading the collection…</p></div>
+    </section>
+    <section class="story-band" id="story"><div class="story-mark">f.</div><div><p class="eyebrow">A NOTE FROM US</p><h2>Buy less. Love it longer.</h2><p>We choose useful materials, timeless shapes, and small details that make the everyday feel a little more considered.</p></div><button type="button" class="text-link" id="storyChat">Ask us anything <span>↗</span></button></section>
+    <section class="support-strip"><div><p class="eyebrow">HERE WHEN YOU NEED US</p><h2>Good support should feel simple.</h2><p>Ask Picolo about an order, a product, or what happens next. This is a local demo store using synthetic data.</p></div><button id="supportButton" class="button outline" type="button">Chat with Picolo <span>↗</span></button></section>
+  </main>
+  <footer><a class="store-brand" href="/"><span class="brand-leaf">f.</span><span>fieldnotes <b>supply</b></span></a><span>Demo storefront · Mock orders and support · No real checkout</span><a href="/operator">Support operations ↗</a></footer>
+
+  <div id="productDialog" class="dialog-backdrop hidden" role="presentation"><section class="product-dialog" role="dialog" aria-modal="true" aria-labelledby="detailName"><button class="close-button" data-close="product" aria-label="Close product details">×</button><img id="detailImage" alt=""><div><p class="eyebrow" id="detailCategory"></p><h2 id="detailName"></h2><p id="detailPrice" class="detail-price"></p><p id="detailDescription" class="detail-description"></p><p class="detail-note">Made for real life. Orders shown in this demo are simulated.</p><button class="button dark" id="askProduct" type="button">Ask Picolo about this <span>↗</span></button></div></section></div>
+
+  <section id="accountPanel" class="side-panel hidden" aria-label="Demo account sign in"><div class="panel-top"><div><p class="eyebrow">YOUR FIELDNOTES ACCOUNT</p><h2>Welcome back.</h2></div><button class="close-button" data-close="account" aria-label="Close account panel">×</button></div><p class="panel-copy">Enter the email and order number from a seeded demo order to see its details and continue a conversation.</p><form id="guestForm"><label>Email address<input name="email" type="email" required autocomplete="email" placeholder="customer2@example.com"></label><label>Order number<input name="order_id" required inputmode="numeric" placeholder="1100"></label><button class="button dark" type="submit">Find my order <span>→</span></button><p id="accountError" class="form-error" role="alert"></p></form><div id="workspace" class="workspace hidden"></div></section>
+
+  <button id="chatLauncher" class="chat-launcher" aria-label="Open Picolo support chat" type="button"><span class="chat-launcher-mark">✳</span><span>Need a hand?</span><span class="chat-launcher-arrow">↗</span></button>
+  <aside id="chatPanel" class="chat-panel hidden" aria-label="Picolo customer support chat" aria-live="polite">
+    <header class="chat-header"><div class="picolo-avatar">p.</div><div><strong>Picolo</strong><span><i></i> Here to help, always</span></div><button id="chatClose" class="chat-close" aria-label="Close chat">×</button></header>
+    <div id="chatThread" class="chat-thread"><div class="chat-welcome"><p class="eyebrow">FIELDNOTES SUPPORT</p><h2>Hi there. What can we help with?</h2><p>Choose one of the demo stories, or verify your order to start a private conversation.</p></div><div id="demoPrompts" class="demo-prompts"><button data-demo="5902"><span class="prompt-icon">↗</span><span><b>Where’s my refund?</b><small>Try the automatic refund demo</small></span><span>→</span></button><button data-demo="5901"><span class="prompt-icon">↗</span><span><b>Can I cancel my order?</b><small>Try a request that needs approval</small></span><span>→</span></button><button data-demo="5903"><span class="prompt-icon">↗</span><span><b>I need help with an order</b><small>Try the identity safety check</small></span><span>→</span></button></div><div id="chatOrderContext" class="chat-order-context hidden"></div><div id="transcript" class="transcript hidden"></div><div id="chatError" class="chat-error hidden" role="alert"><span id="chatErrorText"></span><button id="retryMessage" type="button">Retry</button></div></div>
+    <form id="chatForm" class="chat-form hidden"><label class="sr-only" for="chatInput">Write your message</label><textarea id="chatInput" rows="1" maxlength="2000" placeholder="Write a message…"></textarea><button id="sendButton" aria-label="Send message" type="submit">↑</button><small>Picolo can help with orders and product questions.</small></form>
+    <div id="chatIdentity" class="chat-identity hidden"><p>To look up an order, verify the account with its email and order number.</p><form id="chatIdentityForm"><label>Email<input name="email" type="email" autocomplete="email" required placeholder="Email address"></label><label>Order number<input name="order_id" inputmode="numeric" required placeholder="Order number"></label><button class="button dark" type="submit">Continue securely →</button></form></div>
+    <footer class="chat-foot"><span>Private demo conversation</span><button type="button" id="chatOrders">My orders</button></footer>
+  </aside>
+  <div id="toast" class="toast hidden" role="status"></div>
+</body>
+</html>

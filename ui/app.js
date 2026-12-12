@@ -23,6 +23,7 @@
   };
   async function request(path, options = {}) {
     const headers = new Headers(options.headers || {});
+    if ($('#operatorToken')?.value) headers.set('X-Operator-Token', $('#operatorToken').value);
     if ($('#approvalToken')?.value) headers.set('X-Approval-Token', $('#approvalToken').value);
     if ($('#approverName')?.value) headers.set('X-Approver', $('#approverName').value);
     const response = await fetch(path, { ...options, headers });

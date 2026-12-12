@@ -23,12 +23,30 @@ def test_ui_is_connected_to_real_run_approval_and_scorecard_routes():
 def test_ui_has_distinct_truthful_run_states_and_safety_panels():
     html = (ROOT / "ui" / "index.html").read_text(encoding="utf-8")
     source = (ROOT / "ui" / "app.js").read_text(encoding="utf-8")
-    for label in ("APPROVER NAME", "LOCAL DEMO APPROVAL TOKEN", "Evidence", "Guardrail",
+    for label in ("APPROVER NAME", "APPROVAL TOKEN", "OPERATOR ACCESS TOKEN", "Evidence", "Guardrail",
                   "Decision and reply", "Action and mock call log"):
         assert label in html
     for field in ("state.run_status", "state.identity?.verified", "state.evidence?.policy_chunks",
                   "state.approval?.status", "state.action_result?.api_response"):
         assert field in source
+
+
+def test_customer_storefront_and_operator_console_use_safe_dom_and_real_routes():
+    root = ROOT / "ui"
+    storefront = (root / "storefront.js").read_text(encoding="utf-8")
+    operator = (root / "operator.js").read_text(encoding="utf-8")
+    html = (root / "storefront.html").read_text(encoding="utf-8")
+    for source in (storefront, operator):
+        assert "textContent" in source and "createElement" in source
+        for unsafe in ("innerHTML", "outerHTML", "insertAdjacentHTML"):
+            assert unsafe not in source
+    for endpoint in ("/catalog", "/conversations", "/customers/"):
+        assert endpoint in storefront
+    for endpoint in ("/operator/conversations", "/operator/calls", "/approvals/"):
+        assert endpoint in operator
+    for content in ("chatLauncher", "demoPrompts", "product-grid", "guestForm", "chatForm"):
+        assert content in html
+    assert (root / "operator.html").is_file()
 
 
 def test_ui_pipeline_uses_architecture_order_and_combines_identity_checks():
