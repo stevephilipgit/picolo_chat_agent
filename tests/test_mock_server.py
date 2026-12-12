@@ -71,6 +71,20 @@ def test_refund_idempotency(client):
     assert first.json() == second.json()
 
 
+def test_cancel_and_replacement_idempotency(client):
+    replace_headers = {"idempotency-key": "same-replacement"}
+    replacement_a = client.post("/shopify/orders/1002/replacements", headers=replace_headers)
+    replacement_b = client.post("/shopify/orders/1002/replacements", headers=replace_headers)
+    assert replacement_a.status_code == replacement_b.status_code == 200
+    assert replacement_a.json() == replacement_b.json()
+    cancel_headers = {"idempotency-key": "same-cancellation"}
+    cancel_a = client.post("/shopify/orders/1040/cancel", headers=cancel_headers)
+    cancel_b = client.post("/shopify/orders/1040/cancel", headers=cancel_headers)
+    assert cancel_a.status_code == cancel_b.status_code == 200
+    assert cancel_a.json() == cancel_b.json()
+    assert cancel_b.json()["cancelled"] is True
+
+
 def test_tracking_scenarios(client):
     found = {client.get(f"/carrier/tracking/MOCK{1001+i}").json()["status"] for i in range(10)}
     assert found == set(SCENARIOS)

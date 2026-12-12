@@ -107,6 +107,17 @@ def test_process_trace_and_concurrent_duplicate_is_idempotent(tmp_path, live_moc
     assert client.get("/tickets/9999/trace").status_code == 404
 
 
+def test_durable_ticket_response_survives_api_recreation(tmp_path):
+    runtime = RuntimeStub(tmp_path / "restart.db")
+    first = api_client(runtime)
+    assert first.post("/tickets/process", json={"id": 8101}).status_code == 200
+    second = api_client(runtime)
+    repeated = second.post("/tickets/process", json={"id": 8101})
+    assert repeated.status_code == 200
+    assert repeated.json()["ticket"]["raw"]["id"] == 8101
+    assert runtime.calls == 1
+
+
 def test_real_graph_concurrent_duplicate_has_one_mock_write(tmp_path, live_mock):
     httpx.post(f"{live_mock}/_calls/reset").raise_for_status()
     llm = FakeLLM({
