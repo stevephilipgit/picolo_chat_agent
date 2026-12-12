@@ -12,8 +12,24 @@ def seed_database(path: str | None = None) -> None:
     now = datetime.now(timezone.utc)
     init_db(path)
     with connect(path) as db:
-        for table in ("customers", "orders", "tickets", "tracking", "idempotency", "write_calls"):
+        for table in ("customers", "orders", "tickets", "tracking", "products", "idempotency", "write_calls"):
             db.execute(f"DELETE FROM {table}")
+        products = [
+            {"id": 1, "name": "Cloud Knit Hoodie", "category": "Apparel", "price_cents": 6800,
+             "description": "A soft organic cotton layer for cool mornings.", "image": "/ui/images/cloud-hoodie.svg", "color": "Sage"},
+            {"id": 2, "name": "Everyday Ceramic Mug", "category": "Home", "price_cents": 2400,
+             "description": "Hand-glazed stoneware, made for the daily pour.", "image": "/ui/images/ceramic-mug.svg", "color": "Oat"},
+            {"id": 3, "name": "Weekend Market Tote", "category": "Accessories", "price_cents": 3200,
+             "description": "A sturdy recycled-canvas carryall with room to spare.", "image": "/ui/images/market-tote.svg", "color": "Clay"},
+            {"id": 4, "name": "Ridge Glass Bottle", "category": "Accessories", "price_cents": 2800,
+             "description": "Double-wall glass with a protective silicone sleeve.", "image": "/ui/images/glass-bottle.svg", "color": "Moss"},
+            {"id": 5, "name": "Softline Throw", "category": "Home", "price_cents": 7400,
+             "description": "A breathable woven throw for slower evenings.", "image": "/ui/images/softline-throw.svg", "color": "Sand"},
+            {"id": 6, "name": "Trail Daypack", "category": "Accessories", "price_cents": 8900,
+             "description": "A light, weather-ready pack for everyday exploring.", "image": "/ui/images/trail-daypack.svg", "color": "Forest"},
+        ]
+        for product in products:
+            db.execute("INSERT INTO products VALUES (?, ?)", (product["id"], json.dumps(product)))
         customers = []
         for i in range(1, 22):
             customer = {"id": i, "email": f"customer{i}@example.com", "first_name": f"Customer{i}", "last_name": "Example"}
@@ -143,6 +159,15 @@ def seed_database(path: str | None = None) -> None:
             db.execute("INSERT INTO tickets VALUES (?, ?, ?)", (ticket["id"], customer_id, json.dumps(ticket)))
         customers[3]["refund_count"] = 3
         db.execute("UPDATE customers SET data = ? WHERE id = 4", (json.dumps(customers[3]),))
+
+        # Storefront catalogue is the source for order history line items too.
+        for row in db.execute("SELECT id, data FROM orders").fetchall():
+            order = json.loads(row["data"])
+            product = products[(int(row["id"]) - 1) % len(products)]
+            order.setdefault("line_items", [{"product_id": product["id"], "name": product["name"],
+                                              "quantity": 1, "price_cents": product["price_cents"],
+                                              "image": product["image"]}])
+            db.execute("UPDATE orders SET data = ? WHERE id = ?", (json.dumps(order), row["id"]))
 
         # Coherent mock records for the 15 extended policy evaluation cases.
         extended = [

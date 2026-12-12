@@ -111,9 +111,11 @@ class GraphRuntime:
         services = replace(self.services, llm=llm)
         return build_graph(services, self.checkpointer, self.approval_store)
 
-    def process(self, ticket: dict[str, Any], *, llm: LLM | None = None) -> AgentState:
+    def process(self, ticket: dict[str, Any], *, llm: LLM | None = None,
+                thread_id: str | None = None) -> AgentState:
         ticket_id = int(ticket["id"])
-        config = {"configurable": {"thread_id": str(ticket_id)}}
+        checkpoint_id = thread_id or str(ticket_id)
+        config = {"configurable": {"thread_id": checkpoint_id}}
         graph = self._graph_for_llm(llm)
         snapshot = graph.get_state(config)
         if snapshot.next:
@@ -122,28 +124,38 @@ class GraphRuntime:
         if snapshot.values:
             value = snapshot.values
             return value if isinstance(value, AgentState) else AgentState.model_validate(value)
-        result = graph.invoke(initial_state(ticket), config)
+        graph_ticket = {**ticket, "_graph_thread_id": checkpoint_id}
+        result = graph.invoke(initial_state(graph_ticket), config)
         if isinstance(result, AgentState):
             return result
         state_values = {key: value for key, value in result.items() if key in AgentState.model_fields}
         return AgentState.model_validate(state_values)
 
-    def resume_approval(self, ticket_id: int, payload: dict[str, Any], *, llm: LLM | None = None) -> AgentState:
-        config = {"configurable": {"thread_id": str(ticket_id)}}
+    def resume_approval(self, ticket_id: int, payload: dict[str, Any], *, llm: LLM | None = None,
+                        thread_id: str | None = None) -> AgentState:
+        config = {"configurable": {"thread_id": thread_id or str(ticket_id)}}
         result = self._graph_for_llm(llm).invoke(Command(resume=payload), config)
         if isinstance(result, AgentState):
             return result
         state_values = {key: value for key, value in result.items() if key in AgentState.model_fields}
         return AgentState.model_validate(state_values)
 
-    def trace(self, ticket_id: int) -> list[AuditEntry]:
-        config = {"configurable": {"thread_id": str(ticket_id)}}
+    def trace(self, ticket_id: int, *, thread_id: str | None = None) -> list[AuditEntry]:
+        config = {"configurable": {"thread_id": thread_id or str(ticket_id)}}
         snapshot = self.graph.get_state(config)
         if not snapshot.values:
             return []
         value = snapshot.values
         state = value if isinstance(value, AgentState) else AgentState.model_validate(value)
         return state.audit
+
+    def inspect_state(self, ticket_id: int, *, thread_id: str | None = None) -> AgentState | None:
+        config = {"configurable": {"thread_id": thread_id or str(ticket_id)}}
+        snapshot = self.graph.get_state(config)
+        if not snapshot.values:
+            return None
+        value = snapshot.values
+        return value if isinstance(value, AgentState) else AgentState.model_validate(value)
 
     def reset_threads(self, ticket_ids: list[int]) -> None:
         """Clear checkpoint rows for an explicit set of local demo tickets."""

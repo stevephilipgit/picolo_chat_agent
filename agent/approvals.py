@@ -58,21 +58,22 @@ class ApprovalStore:
 
     def ensure_pending(
         self, ticket_id: int, resolution: str, summary: str,
-        recommended_action: str, idempotency_key: str,
+        recommended_action: str, idempotency_key: str, thread_id: str | None = None,
     ) -> ApprovalRecord:
         now = datetime.now(timezone.utc).isoformat()
+        graph_thread_id = thread_id or str(ticket_id)
         with self._connect() as db:
             existing = db.execute(
-                "SELECT * FROM approvals WHERE ticket_id = ? AND status IN ('pending', 'approved', 'rejected') "
+                "SELECT * FROM approvals WHERE thread_id = ? AND status IN ('pending', 'approved', 'rejected') "
                 "ORDER BY created_at DESC LIMIT 1",
-                (ticket_id,),
+                (graph_thread_id,),
             ).fetchone()
             if existing:
                 return self._record(existing)
             record = ApprovalRecord(
                 approval_id=uuid.uuid4().hex,
                 ticket_id=ticket_id,
-                thread_id=str(ticket_id),
+                thread_id=graph_thread_id,
                 status="pending",
                 resolution=resolution,
                 summary=summary,

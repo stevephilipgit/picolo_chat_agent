@@ -21,6 +21,7 @@ from evals.fake_scripts import scripts_for
 @pytest.fixture(autouse=True)
 def api_test_authorization(monkeypatch):
     monkeypatch.setenv("APPROVAL_TOKEN", "pytest-token")
+    monkeypatch.setenv("OPERATOR_TOKEN", "operator-test-token")
 
 
 class RuntimeStub:
@@ -50,7 +51,7 @@ class RuntimeStub:
     def trace(self, ticket_id):
         return self.trace_entries if ticket_id in self.processed else []
 
-    def resume_approval(self, ticket_id, payload):
+    def resume_approval(self, ticket_id, payload, *, thread_id=None):
         state = initial_state({"id": ticket_id})
         state.approval.status = "invalidated"
         return state
@@ -62,7 +63,8 @@ def api_client(runtime):
         return None
     app.state.fetch_ticket = missing_ticket
     client = TestClient(app)
-    client.headers.update({"X-Approval-Token": "pytest-token", "X-Approver": "Test Operator"})
+    client.headers.update({"X-Operator-Token": "operator-test-token", "X-Approval-Token": "pytest-token",
+                           "X-Approver": "Test Operator"})
     return client
 
 
@@ -134,6 +136,7 @@ def test_real_graph_concurrent_duplicate_has_one_mock_write(tmp_path, live_mock)
             return await client.get(f"{live_mock}/gorgias/tickets/{ticket_id}")
     app.state.fetch_ticket = fetch_seeded
     client = TestClient(app)
+    client.headers.update({"X-Operator-Token": "operator-test-token"})
     with concurrent_requests(client, {"id": 5005}) as responses:
         assert all(response.status_code == 200 for response in responses)
     writes = httpx.get(f"{live_mock}/_calls").json()
@@ -155,6 +158,7 @@ def test_api_replay_cache_miss_escalates_with_holding_reply(tmp_path, live_mock,
 
     app.state.fetch_ticket = fetch_seeded
     client = TestClient(app)
+    client.headers.update({"X-Operator-Token": "operator-test-token"})
     response = client.post("/tickets/process", json={"id": 5001})
     assert response.status_code == 200
     state = response.json()
@@ -180,7 +184,10 @@ def make_demo_graph_client(tmp_path, live_mock):
         async with httpx.AsyncClient() as client:
             return await client.get(f"{live_mock}/gorgias/tickets/{ticket_id}")
     app.state.fetch_ticket = fetch_seeded
-    return TestClient(app), runtime
+    client = TestClient(app)
+    client.headers.update({"X-Operator-Token": "operator-test-token", "X-Approval-Token": "pytest-token",
+                           "X-Approver": "Demo Operator"})
+    return client, runtime
 
 
 def test_demo_approval_ticket_is_listed_separately(tmp_path, live_mock, monkeypatch):
@@ -210,6 +217,7 @@ def test_demo_auto_refund_and_identity_mismatch_are_real_graph_runs(
             return await client.get(f"{live_mock}/gorgias/tickets/{ticket}")
     app.state.fetch_ticket = fetch_seeded
     client = TestClient(app)
+    client.headers.update({"X-Operator-Token": "operator-test-token"})
     response = client.post("/tickets/process", json={"id": ticket_id})
     assert response.status_code == 200, response.text
     state = response.json()
@@ -237,7 +245,8 @@ def test_demo_reset_makes_all_three_scenarios_repeatable(tmp_path, live_mock, mo
             return await client.get(f"{live_mock}/gorgias/tickets/{ticket_id}")
     app.state.fetch_ticket = fetch_seeded
     client = TestClient(app)
-    client.headers.update({"X-Approval-Token": "pytest-token", "X-Approver": "Demo Operator"})
+    client.headers.update({"X-Operator-Token": "operator-test-token", "X-Approval-Token": "pytest-token",
+                           "X-Approver": "Demo Operator"})
     for ticket_id in (5902, 5901, 5903):
         response = client.post("/tickets/process", json={"id": ticket_id})
         assert response.status_code == 200, response.text
@@ -264,11 +273,167 @@ def test_approval_requires_configured_token_and_named_actor(tmp_path, monkeypatc
     record = runtime.approval_store.ensure_pending(7001, "cancel", "summary", "review", "key")
     monkeypatch.setenv("APPROVAL_TOKEN", "secret-for-test")
     client = TestClient(create_app(runtime))
+    client.headers.update({"X-Operator-Token": "operator-test-token"})
     assert client.get("/approvals").status_code == 401
     assert client.post(f"/approvals/{record.approval_id}/approve").status_code == 401
-    client.headers.update({"X-Approval-Token": "secret-for-test"})
+    client.headers.update({"X-Operator-Token": "operator-test-token", "X-Approval-Token": "secret-for-test"})
     assert client.post(f"/approvals/{record.approval_id}/approve").status_code == 400
     assert runtime.approval_store.get(record.approval_id).status == "pending"
+
+
+def test_internal_operator_apis_are_not_customer_routes(tmp_path):
+    client = TestClient(create_app(RuntimeStub(tmp_path / "operator-auth.db")))
+    assert client.get("/tickets").status_code == 401
+    assert client.get("/mock/calls").status_code == 401
+    assert client.post("/tickets/process", json={"id": 5902}).status_code == 401
+
+
+def test_customer_conversation_refund_is_private_persistent_and_idempotent(tmp_path, live_mock, monkeypatch):
+    monkeypatch.setenv("LLM_MODE", "demo")
+    monkeypatch.setenv("OPERATOR_TOKEN", "operator-test-token")
+    httpx.post(f"{live_mock}/_reset").raise_for_status()
+    httpx.post(f"{live_mock}/_calls/reset").raise_for_status()
+    from mock_server.seed import seed_database
+    seed_database()
+    runtime = GraphRuntime(str(tmp_path / "customer-api.db"), llm=FakeLLM(), api_base_url=live_mock)
+    app = create_app(runtime)
+    app.state.mock_url = live_mock
+    async def fetch_seeded(ticket_id):
+        async with httpx.AsyncClient() as client:
+            return await client.get(f"{live_mock}/gorgias/tickets/{ticket_id}")
+    app.state.fetch_ticket = fetch_seeded
+    client = TestClient(app)
+    created = client.post("/conversations", json={"demo_ticket_id": 5902})
+    assert created.status_code == 200, created.text
+    conversation_id = created.json()["conversation"]["id"]
+    token = created.json()["access_token"]
+    assert client.get(f"/conversations/{conversation_id}").status_code == 404
+    headers = {"X-Conversation-Token": token}
+    message = {"body": "Please refund my delivered order.", "client_message_id": "customer-turn-5902-a"}
+    response = client.post(f"/conversations/{conversation_id}/messages", json=message, headers=headers)
+    assert response.status_code == 200, response.text
+    assert response.json()["conversation"]["status"] == "completed"
+    assert response.json()["assistant"]["action"]["status"] == "completed"
+    repeated = client.post(f"/conversations/{conversation_id}/messages", json=message, headers=headers)
+    assert repeated.status_code == 200
+    transcript = client.get(f"/conversations/{conversation_id}", headers=headers).json()
+    assert len(transcript["messages"]) == 2
+    calls = httpx.get(f"{live_mock}/_calls").json()
+    assert sum(call["path"] == "/shopify/orders/1100/refunds" for call in calls) == 1
+    assert any(call["path"] == "/gorgias/tickets/5902/customer-messages" for call in calls)
+    assert any(call["path"] == "/gorgias/tickets/5902/messages" for call in calls)
+    workspace = client.get(f"/customers/2/workspace?conversation_id={conversation_id}", headers=headers)
+    assert workspace.status_code == 200
+    assert workspace.json()["orders"][0]["line_items"]
+    assert client.get(f"/customers/3/workspace?conversation_id={conversation_id}", headers=headers).status_code == 404
+    # A new TestClient over the same runtime/database can resume the saved customer history.
+    restored = TestClient(create_app(runtime))
+    assert len(restored.get(f"/conversations/{conversation_id}", headers=headers).json()["messages"]) == 2
+    runtime.close()
+
+
+def test_customer_conversation_approval_updates_the_same_transcript(tmp_path, live_mock, monkeypatch):
+    monkeypatch.setenv("LLM_MODE", "demo")
+    monkeypatch.setenv("APPROVAL_TOKEN", "pytest-token")
+    monkeypatch.setenv("OPERATOR_TOKEN", "operator-test-token")
+    httpx.post(f"{live_mock}/_reset").raise_for_status()
+    httpx.post(f"{live_mock}/_calls/reset").raise_for_status()
+    from mock_server.seed import seed_database
+    seed_database()
+    runtime = GraphRuntime(str(tmp_path / "customer-approval.db"), llm=FakeLLM(), api_base_url=live_mock)
+    app = create_app(runtime)
+    app.state.mock_url = live_mock
+    async def fetch_seeded(ticket_id):
+        async with httpx.AsyncClient() as client:
+            return await client.get(f"{live_mock}/gorgias/tickets/{ticket_id}")
+    app.state.fetch_ticket = fetch_seeded
+    client = TestClient(app)
+    created = client.post("/conversations", json={"demo_ticket_id": 5901}).json()
+    cid, token = created["conversation"]["id"], created["access_token"]
+    customer_headers = {"X-Conversation-Token": token}
+    result = client.post(f"/conversations/{cid}/messages", headers=customer_headers,
+                         json={"body": "Please cancel my order.", "client_message_id": "cancel-customer-turn"})
+    assert result.status_code == 200, result.text
+    assert result.json()["conversation"]["status"] == "pending"
+    before = httpx.get(f"{live_mock}/_calls").json()
+    assert not any(call["path"] == "/shopify/orders/1099/cancel" for call in before)
+    operator_headers = {"X-Operator-Token": "operator-test-token", "X-Approval-Token": "pytest-token",
+                        "X-Approver": "Support Operator"}
+    approvals = client.get("/approvals", headers=operator_headers).json()
+    decided = client.post(f"/approvals/{approvals[0]['approval_id']}/approve", headers=operator_headers)
+    assert decided.status_code == 200, decided.text
+    customer_view = client.get(f"/conversations/{cid}", headers=customer_headers).json()
+    assert customer_view["status"] == "completed"
+    assert customer_view["messages"][-1]["role"] == "assistant"
+    assert "completed" in customer_view["messages"][-1]["body"].lower()
+    after = httpx.get(f"{live_mock}/_calls").json()
+    assert any(call["path"] == "/shopify/orders/1099/cancel" for call in after)
+    runtime.close()
+
+
+def test_customer_conversation_identity_mismatch_escalates_without_shopify_write(tmp_path, live_mock, monkeypatch):
+    monkeypatch.setenv("LLM_MODE", "demo")
+    httpx.post(f"{live_mock}/_reset").raise_for_status()
+    httpx.post(f"{live_mock}/_calls/reset").raise_for_status()
+    from mock_server.seed import seed_database
+    seed_database()
+    runtime = GraphRuntime(str(tmp_path / "customer-identity.db"), llm=FakeLLM(), api_base_url=live_mock)
+    app = create_app(runtime)
+    app.state.mock_url = live_mock
+    async def fetch_seeded(ticket_id):
+        async with httpx.AsyncClient() as client:
+            return await client.get(f"{live_mock}/gorgias/tickets/{ticket_id}")
+    app.state.fetch_ticket = fetch_seeded
+    client = TestClient(app)
+    created = client.post("/conversations", json={"demo_ticket_id": 5903}).json()
+    cid, token = created["conversation"]["id"], created["access_token"]
+    result = client.post(f"/conversations/{cid}/messages", headers={"X-Conversation-Token": token},
+                         json={"body": "Please refund this order.", "client_message_id": "identity-customer-turn"})
+    assert result.status_code == 200, result.text
+    assert result.json()["conversation"]["status"] == "escalated"
+    assert result.json()["assistant"]["action"]["status"] == "escalated"
+    calls = httpx.get(f"{live_mock}/_calls").json()
+    assert any(call["path"] == "/gorgias/tickets/5903/escalate" for call in calls)
+    assert not any(call["path"].startswith("/shopify/orders/1101/") for call in calls)
+    runtime.close()
+
+
+def test_guest_email_order_verification_reopens_account_conversations(tmp_path, live_mock, monkeypatch):
+    monkeypatch.setenv("LLM_MODE", "demo")
+    httpx.post(f"{live_mock}/_reset").raise_for_status()
+    from mock_server.seed import seed_database
+    seed_database()
+    runtime = GraphRuntime(str(tmp_path / "guest-workspace.db"), llm=FakeLLM(), api_base_url=live_mock)
+    app = create_app(runtime)
+    app.state.mock_url = live_mock
+    async def fetch_seeded(ticket_id):
+        async with httpx.AsyncClient() as client:
+            return await client.get(f"{live_mock}/gorgias/tickets/{ticket_id}")
+    app.state.fetch_ticket = fetch_seeded
+    client = TestClient(app)
+    assert client.post("/conversations", json={"email": "customer2@example.com"}).status_code == 422
+    first = client.post("/conversations", json={"email": "customer2@example.com", "order_id": 1100})
+    assert first.status_code == 200, first.text
+    first_data = first.json()
+    first_id = first_data["conversation"]["id"]
+    first_token = first_data["access_token"]
+    # This new verified account interaction issues fresh capabilities for the
+    # account's prior conversations, allowing a customer to reopen their history.
+    second = client.post("/conversations", json={"email": "customer2@example.com", "order_id": 1002})
+    assert second.status_code == 200, second.text
+    second_data = second.json()
+    assert first_data["customer"]["id"] == second_data["customer"]["id"] == 2
+    refreshed_token = second_data["access_tokens"][first_id]
+    assert refreshed_token != first_token
+    reopened = client.get(f"/conversations/{first_id}", headers={"X-Conversation-Token": refreshed_token})
+    assert reopened.status_code == 200
+    workspace = client.get(f"/customers/2/workspace?conversation_id={second_data['conversation']['id']}",
+                           headers={"X-Conversation-Token": second_data["access_token"]})
+    assert workspace.status_code == 200
+    assert len(workspace.json()["conversations"]) == 2
+    assert client.get(f"/customers/1/workspace?conversation_id={second_data['conversation']['id']}",
+                      headers={"X-Conversation-Token": second_data["access_token"]}).status_code == 404
+    runtime.close()
 
 
 @pytest.mark.parametrize("action,expected_status", [("approve", "approved"), ("reject", "rejected")])

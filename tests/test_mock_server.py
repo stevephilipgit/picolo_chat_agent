@@ -32,6 +32,15 @@ def test_mock_lists_tickets(client):
     assert any(ticket["id"] == 5020 for ticket in tickets)
 
 
+def test_product_catalog_and_seeded_order_line_items(client):
+    catalog = client.get("/shopify/products").json()
+    assert len(catalog) >= 6
+    assert {"name", "category", "price_cents", "image", "description"} <= set(catalog[0])
+    order = client.get("/shopify/orders/1100").json()
+    assert order["line_items"]
+    assert order["line_items"][0]["product_id"] in {item["id"] for item in catalog}
+
+
 def test_mock_write_log_records_every_business_write_and_can_reset(client):
     client.post("/_calls/reset")
     client.post("/shopify/orders/1001/refunds", headers={"idempotency-key": "refund-log"})

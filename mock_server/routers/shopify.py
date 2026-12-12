@@ -11,6 +11,11 @@ def customers(email: str):
     return [c for c in store.all_rows("customers") if c["email"].lower() == email.lower()]
 
 
+@router.get("/products")
+def products():
+    return store.all_rows("products")
+
+
 @router.get("/customers/{customer_id}")
 def customer(customer_id: int):
     result = store.get("customers", "id", customer_id)

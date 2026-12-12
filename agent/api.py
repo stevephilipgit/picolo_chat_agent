@@ -1,19 +1,22 @@
 """HTTP API for running and inspecting the local Picolo agent."""
 import asyncio
+import hashlib
 import hmac
 import json
 import os
+import secrets
 from pathlib import Path
 from typing import Any
 
 import httpx
 from fastapi import FastAPI, Header, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.concurrency import run_in_threadpool
 
 from agent.approvals import ApprovalConflict, ApprovalNotFound
+from agent.conversations import ConversationNotFound, ConversationStore
 from agent.graph import GraphRuntime
 from agent.llm import FakeLLM
 from agent.runs import RunStore
@@ -28,16 +31,42 @@ class ProcessRequest(BaseModel):
     id: int
 
 
+class ConversationCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email: str | None = Field(default=None, max_length=254)
+    order_id: int | None = None
+    demo_ticket_id: int | None = None
+
+    @model_validator(mode="after")
+    def require_guest_identity_or_demo(self):
+        if self.demo_ticket_id is None and (not self.email or self.order_id is None):
+            raise ValueError("Provide an email and order number to start a guest conversation.")
+        if self.email and "@" not in self.email:
+            raise ValueError("Enter a valid email address.")
+        return self
+
+
+class CustomerMessageRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    body: str = Field(min_length=1, max_length=2000)
+    client_message_id: str = Field(min_length=8, max_length=100)
+
+
 class DemoScenario(BaseModel):
     id: int
     ticket: dict[str, Any]
     expected_resolution: str
 
 
-def _demo_llm(ticket_id: int) -> FakeLLM:
+def _demo_llm(ticket_id: int, reply_override: str | None = None) -> FakeLLM:
     from evals.fake_scripts import SAFE_REPLY
     intents = {5901: ["cancel"], 5902: ["refund"], 5903: ["refund"]}[ticket_id]
     resolution = {5901: "cancel", 5902: "refund", 5903: "escalate"}[ticket_id]
+    replies = {
+        5901: "Your cancellation request is being reviewed. We will update you here when it is approved or declined.",
+        5902: "Your $50.00 refund has been issued to your original payment method. It may take a few business days to appear.",
+        5903: "I could not verify the order details, so I have sent your request to a support specialist for review.",
+    }
     return FakeLLM({
         "classify": [{"intents": intents, "order_id": {5901: 1099, 5902: 1100, 5903: 1101}[ticket_id],
                       "sentiment": "concerned", "urgency": "normal"}],
@@ -45,7 +74,21 @@ def _demo_llm(ticket_id: int) -> FakeLLM:
                     "rules_cited": [], "rationale": f"Prepared demonstration scenario {ticket_id}.",
                     "escalation_summary": "Identity details do not match the order." if ticket_id == 5903 else None,
                     "recommended_action": "Support review required." if ticket_id == 5903 else None}],
-        "reply": [SAFE_REPLY],
+        "reply": [reply_override or replies.get(ticket_id, SAFE_REPLY)],
+    })
+
+
+def _generic_demo_llm(ticket: dict[str, Any]) -> FakeLLM:
+    """Offline fallback for verified guest conversations outside the three stories."""
+    order_id = ticket.get("order_id")
+    return FakeLLM({
+        "classify": [{"intents": ["support_request"], "order_id": order_id,
+                      "sentiment": "neutral", "urgency": "normal"}],
+        "decide": [{"resolution": "escalate", "confidence": 0.95, "evidence_refs": [],
+                    "rules_cited": [], "rationale": "A support specialist should review this new request.",
+                    "escalation_summary": "Customer requested additional support.",
+                    "recommended_action": "Review the customer message and reply with the relevant policy."}],
+        "reply": ["Thanks for reaching out. I have sent your question to our support team for a closer look."],
     })
 
 
@@ -58,13 +101,24 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
         str(db_path), api_base_url=os.getenv("MOCK_API_BASE_URL", "http://127.0.0.1:8000"),
     )
     app.state.run_store = RunStore(app.state.runtime.approval_store.database_path)
+    app.state.conversations = ConversationStore(app.state.runtime.approval_store.database_path)
     app.state.locks: dict[int, asyncio.Lock] = {}
     app.state.locks_guard = asyncio.Lock()
+    app.state.conversation_locks: dict[str, asyncio.Lock] = {}
+    app.state.conversation_locks_guard = asyncio.Lock()
     app.state.mock_url = os.getenv("MOCK_API_BASE_URL", "http://127.0.0.1:8000").rstrip("/")
 
     async def ticket_lock(ticket_id: int) -> asyncio.Lock:
         async with app.state.locks_guard:
             return app.state.locks.setdefault(ticket_id, asyncio.Lock())
+
+    async def conversation_lock(conversation_id: str) -> asyncio.Lock:
+        async with app.state.conversation_locks_guard:
+            return app.state.conversation_locks.setdefault(conversation_id, asyncio.Lock())
+
+    def valid_operator(token: str | None) -> bool:
+        expected = os.getenv("OPERATOR_TOKEN", "")
+        return bool(expected and token and hmac.compare_digest(expected, token))
 
     async def fetch_ticket(ticket_id: int) -> dict[str, Any] | None:
         async with httpx.AsyncClient(timeout=5) as client:
@@ -79,6 +133,18 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
 
     @app.middleware("http")
     async def body_limit(request: Request, call_next):
+        path = request.url.path
+        operator_only = (
+            path in {"/tickets/process", "/tickets", "/mock/calls", "/approvals", "/evals/scorecard", "/demo/reset"}
+            or path.startswith("/tickets/")
+            or path.startswith("/approvals/")
+            or path.startswith("/operator/")
+        )
+        if operator_only:
+            if not os.getenv("OPERATOR_TOKEN"):
+                return JSONResponse({"detail": "Operator access is not configured."}, status_code=503)
+            if not valid_operator(request.headers.get("x-operator-token")):
+                return JSONResponse({"detail": "Operator authorization failed."}, status_code=401)
         length = request.headers.get("content-length")
         if length and length.isdigit() and int(length) > MAX_BODY:
             return JSONResponse({"detail": "Request body too large."}, status_code=413)
@@ -112,6 +178,262 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
     @app.get("/health")
     def health():
         return {"status": "ok", "llm_mode": current_mode(), "integrations": "mock-only"}
+
+    async def mock_json(method: str, path: str, **kwargs: Any) -> Any:
+        try:
+            async with httpx.AsyncClient(timeout=8) as client:
+                response = await client.request(method, f"{app.state.mock_url}{path}", **kwargs)
+            if response.is_error:
+                if response.status_code in {400, 403, 404, 409}:
+                    raise HTTPException(response.status_code, "The requested demo record could not be verified.")
+                raise HTTPException(502, "Mock commerce service is unavailable.")
+            return response.json()
+        except httpx.HTTPError:
+            raise HTTPException(502, "Mock commerce service is unavailable.") from None
+
+    def public_action(state: Any, run_status: str) -> dict[str, Any] | None:
+        status = "blocked"
+        action = state.action_result.action_taken
+        api_result = state.action_result.api_response or {}
+        if run_status == "pending":
+            return {"status": "pending", "label": "Waiting for support approval",
+                    "detail": "Your request has not been executed."}
+        if run_status == "rejected":
+            return {"status": "rejected", "label": "Request declined by support",
+                    "detail": "No order change was made."}
+        if run_status == "invalidated":
+            return {"status": "blocked", "label": "Request stopped after re-check",
+                    "detail": "Order details changed while the request was awaiting review. No order change was made."}
+        if action == "escalate" and api_result.get("status") == "escalated":
+            return {"status": "escalated", "label": "Sent to a support specialist",
+                    "detail": "A support specialist will review your request."}
+        if action and api_result:
+            status = "completed"
+            label = {"refund": "Refund issued", "cancel": "Order cancelled",
+                     "replace": "Replacement requested", "reship": "Reshipment requested",
+                     "update_address": "Address updated"}.get(action, "Request completed")
+            detail = f"Refund amount: ${api_result['amount']}" if action == "refund" and api_result.get("amount") else None
+            return {"status": status, "label": label, "detail": detail}
+        if state.guardrail and not state.guardrail.passed:
+            return {"status": "blocked", "label": "Action blocked for verification",
+                    "detail": "No order change was made. A support specialist will review your request."}
+        return None
+
+    def customer_reply(state: Any, action_card: dict[str, Any] | None) -> str:
+        if action_card and action_card["status"] == "pending":
+            return "Thanks for reaching out. Your request is waiting for a support specialist's approval; we will update this conversation after review."
+        if action_card and action_card["status"] == "blocked":
+            return "I could not safely verify the details needed for that request. No order change was made, and a support specialist will review it."
+        return (state.reply.draft or "Thanks for contacting us. Our support team will follow up here shortly.").strip()
+
+    def public_conversation(record: dict[str, Any]) -> dict[str, Any]:
+        latest = record.get("latest_run") or {}
+        return {"id": record["conversation_id"], "status": record["status"],
+                "customer_id": record["customer_id"],
+                "created_at": record["created_at"], "updated_at": record["updated_at"],
+                "order_id": record["order_id"], "action": latest.get("action"),
+                "messages": app.state.conversations.messages(record["conversation_id"])}
+
+    def customer_order_view(order: dict[str, Any] | None) -> dict[str, Any] | None:
+        if order is None:
+            return None
+        return {key: order.get(key) for key in ("id", "name", "total_price", "currency", "created_at",
+                                                 "fulfillment_status", "tracking_status", "financial_status",
+                                                 "line_items")}
+
+    @app.get("/catalog")
+    async def catalog():
+        return await mock_json("GET", "/shopify/products")
+
+    @app.post("/conversations")
+    async def create_conversation(payload: ConversationCreate):
+        profile: dict[str, Any] | None = None
+        if payload.demo_ticket_id is not None:
+            if current_mode() != "demo" or payload.demo_ticket_id not in DEMO_IDS:
+                raise HTTPException(400, "Prepared customer stories are available only in demo mode.")
+            ticket = await fetch_ticket(payload.demo_ticket_id)
+            if ticket is None:
+                raise HTTPException(404, "Prepared demo ticket not found.")
+            email = str(ticket.get("email", ""))
+            order_id = ticket.get("order_id")
+            customer_id = None if payload.demo_ticket_id == 5903 else ticket.get("customer_id")
+            if customer_id is not None and payload.demo_ticket_id != 5903:
+                profile = await mock_json("GET", f"/shopify/customers/{customer_id}")
+                email = profile["email"]
+            ticket_id = payload.demo_ticket_id
+        else:
+            normalized_email = (payload.email or "").strip().casefold()
+            customers = await mock_json("GET", "/shopify/customers", params={"email": normalized_email})
+            if not customers:
+                raise HTTPException(403, "We could not verify that email and order combination.")
+            profile = customers[0]
+            order = await mock_json("GET", f"/shopify/orders/{payload.order_id}")
+            if int(order.get("customer_id", -1)) != int(profile["id"]) or order.get("email", "").casefold() != normalized_email:
+                raise HTTPException(403, "We could not verify that email and order combination.")
+            customer_id, email, order_id = int(profile["id"]), normalized_email, int(payload.order_id)
+            ticket = await mock_json("POST", "/gorgias/tickets", json={
+                "customer_id": customer_id, "email": email, "order_id": order_id,
+                "subject": f"Customer support request for order #{order_id}",
+            })
+            ticket_id = int(ticket["id"])
+        record, access_token = app.state.conversations.create(
+            customer_id=customer_id, email=email, order_id=order_id, ticket_id=int(ticket_id),
+            scenario_ticket_id=payload.demo_ticket_id,
+        )
+        customer_view = ({"id": customer_id, "email": email,
+                          "first_name": profile.get("first_name"), "last_name": profile.get("last_name")}
+                         if customer_id is not None and profile else None)
+        order_view = customer_order_view(await mock_json("GET", f"/shopify/orders/{order_id}")) if (
+            order_id is not None and customer_id is not None) else None
+        access_tokens = app.state.conversations.issue_customer_tokens(customer_id) if (
+            customer_id is not None and payload.demo_ticket_id is None) else {record["conversation_id"]: access_token}
+        return {"conversation": public_conversation(record), "access_token": access_tokens[record["conversation_id"]],
+                "access_tokens": access_tokens, "customer": customer_view, "order_context": order_view}
+
+    @app.get("/conversations/{conversation_id}")
+    async def get_conversation(conversation_id: str, x_conversation_token: str | None = Header(default=None)):
+        try:
+            record = app.state.conversations.require_access(conversation_id, x_conversation_token)
+        except ConversationNotFound:
+            raise HTTPException(404, "Conversation not found.") from None
+        return public_conversation(record)
+
+    @app.get("/conversations/{conversation_id}/status")
+    async def conversation_status(conversation_id: str, x_conversation_token: str | None = Header(default=None)):
+        try:
+            record = app.state.conversations.require_access(conversation_id, x_conversation_token)
+        except ConversationNotFound:
+            raise HTTPException(404, "Conversation not found.") from None
+        return {"status": record["status"], "action": (record.get("latest_run") or {}).get("action"),
+                "updated_at": record["updated_at"]}
+
+    @app.post("/conversations/{conversation_id}/messages")
+    async def send_conversation_message(conversation_id: str, payload: CustomerMessageRequest,
+                                        x_conversation_token: str | None = Header(default=None)):
+        try:
+            record = app.state.conversations.require_access(conversation_id, x_conversation_token)
+        except ConversationNotFound:
+            raise HTTPException(404, "Conversation not found.") from None
+        lock = await conversation_lock(conversation_id)
+        async with lock:
+            existing_messages = app.state.conversations.messages(conversation_id)
+            duplicate_index = next((i for i, item in enumerate(existing_messages)
+                                    if item.get("client_message_id") == payload.client_message_id), None)
+            # Message IDs are idempotency keys so the UI can retry a timed-out
+            # request without duplicating customer messages or agent actions.
+            if duplicate_index is not None and duplicate_index + 1 < len(existing_messages):
+                existing_assistant = existing_messages[duplicate_index + 1]
+                if existing_assistant["role"] == "assistant":
+                    return {"message": existing_messages[duplicate_index], "assistant": existing_assistant,
+                            "conversation": public_conversation(app.state.conversations.get(conversation_id))}
+            if duplicate_index is None:
+                turn = sum(1 for item in existing_messages if item["role"] == "user") + 1
+                user_message = app.state.conversations.append_message(
+                    conversation_id, "user", payload.body.strip(), client_message_id=payload.client_message_id)
+            else:
+                turn = sum(1 for item in existing_messages[:duplicate_index + 1] if item["role"] == "user")
+                user_message = existing_messages[duplicate_index]
+            await mock_json("POST", f"/gorgias/tickets/{record['ticket_id']}/customer-messages",
+                            headers={"idempotency-key": f"customer-{conversation_id}-{turn}"},
+                            json={"body": payload.body.strip()})
+            if record["status"] == "pending":
+                action_card = {"status": "pending", "label": "Waiting for support approval",
+                               "detail": "Your request has not been executed."}
+                reply_text = customer_reply(None, action_card)
+                assistant = app.state.conversations.append_message(conversation_id, "assistant", reply_text, action_card)
+                latest_record = app.state.conversations.get(conversation_id)
+                return {"message": user_message, "assistant": assistant,
+                        "conversation": public_conversation(latest_record)}
+            ticket = await fetch_ticket(record["ticket_id"])
+            if ticket is None:
+                raise HTTPException(502, "The support ticket could not be loaded.")
+            thread_id = f"conversation:{conversation_id}:{turn}"
+            try:
+                demo_ticket_id = record["scenario_ticket_id"]
+                selected_demo_llm = (_demo_llm(demo_ticket_id) if demo_ticket_id in DEMO_IDS
+                                     else _generic_demo_llm(ticket))
+                result = await asyncio.wait_for(
+                    run_in_threadpool(app.state.runtime.process, ticket,
+                                      **({"llm": selected_demo_llm} if current_mode() == "demo" else {}),
+                                      thread_id=thread_id),
+                    timeout=float(os.getenv("AGENT_PROCESS_TIMEOUT_SECONDS", "60")),
+                )
+            except asyncio.TimeoutError:
+                raise HTTPException(504, "Your message is saved, but support processing timed out. Please retry shortly.") from None
+            except Exception:
+                raise HTTPException(502, "Your message is saved, but the support workflow could not finish safely.") from None
+            pending = any(item.thread_id == thread_id for item in app.state.runtime.approval_store.list_pending())
+            status = "pending" if pending else (
+                "escalated" if result.action_result.action_taken == "escalate" else
+                "blocked" if result.guardrail and not result.guardrail.passed else "completed")
+            action_card = public_action(result, status)
+            reply_text = customer_reply(result, action_card)
+            assistant = app.state.conversations.append_message(conversation_id, "assistant", reply_text, action_card)
+            summary = {"status": status, "ticket_id": record["ticket_id"], "thread_id": thread_id,
+                       "action": action_card, "identity_verified": result.identity.verified if result.identity else None}
+            app.state.conversations.save_run(conversation_id, status, summary, action_card)
+            latest = app.state.conversations.get(conversation_id)
+            user_message = next(item for item in app.state.conversations.messages(conversation_id)
+                                if item["id"] == user_message["id"])
+            return {"message": user_message, "assistant": assistant,
+                    "conversation": public_conversation(latest)}
+
+    @app.get("/customers/{customer_id}/workspace")
+    async def customer_workspace(customer_id: int, conversation_id: str,
+                                 x_conversation_token: str | None = Header(default=None)):
+        try:
+            record = app.state.conversations.require_access(conversation_id, x_conversation_token)
+        except ConversationNotFound:
+            raise HTTPException(404, "Workspace not found.") from None
+        if record["customer_id"] != customer_id:
+            raise HTTPException(404, "Workspace not found.")
+        profile = await mock_json("GET", f"/shopify/customers/{customer_id}")
+        orders = await mock_json("GET", f"/shopify/customers/{customer_id}/orders")
+        conversations = app.state.conversations.list_customer(customer_id)
+        safe_profile = {key: profile.get(key) for key in ("id", "email", "first_name", "last_name", "vip_tier")}
+        return {"customer": safe_profile, "orders": [customer_order_view(order) for order in orders],
+                "conversations": [{"id": item["conversation_id"], "status": item["status"],
+                                    "order_id": item["order_id"], "updated_at": item["updated_at"]}
+                                   for item in conversations]}
+
+    @app.get("/operator/conversations")
+    def operator_conversations():
+        rows = app.state.conversations.list_all()
+        return [{"id": item["conversation_id"], "email": item["email"], "customer_id": item["customer_id"],
+                 "order_id": item["order_id"], "ticket_id": item["ticket_id"],
+                 "status": item["status"], "updated_at": item["updated_at"]}
+                for item in rows]
+
+    @app.get("/operator/conversations/{conversation_id}")
+    async def operator_conversation(conversation_id: str):
+        record = app.state.conversations.get(conversation_id)
+        if record is None:
+            raise HTTPException(404, "Conversation not found.")
+        latest = record.get("latest_run") or {}
+        thread_id = latest.get("thread_id")
+        trace = await run_in_threadpool(app.state.runtime.trace, record["ticket_id"], thread_id=thread_id) if thread_id else []
+        agent_state = await run_in_threadpool(app.state.runtime.inspect_state, record["ticket_id"], thread_id=thread_id) if thread_id else None
+        ticket = await fetch_ticket(record["ticket_id"])
+        order = await mock_json("GET", f"/shopify/orders/{record['order_id']}") if record.get("order_id") else None
+        return {"conversation": {"id": conversation_id, "email": record["email"],
+                                 "customer_id": record["customer_id"], "order_id": record["order_id"],
+                                 "status": record["status"], "latest_run": latest},
+                "messages": app.state.conversations.messages(conversation_id), "ticket": ticket,
+                "order": order, "agent_state": agent_state.model_dump(mode="json") if agent_state else None,
+                "trace": [item.model_dump(mode="json") for item in trace]}
+
+    @app.get("/operator/calls")
+    async def operator_calls():
+        return await mock_json("GET", "/_calls")
+
+    @app.get("/", include_in_schema=False)
+    @app.get("/shop", include_in_schema=False)
+    def storefront():
+        return FileResponse(ROOT / "ui" / "storefront.html")
+
+    @app.get("/operator", include_in_schema=False)
+    def operator_ui():
+        return FileResponse(ROOT / "ui" / "operator.html")
 
     @app.post("/tickets/process")
     async def process_ticket(payload: ProcessRequest):
@@ -227,11 +549,14 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
                 if record.status != "pending":
                     raise ApprovalConflict(f"Approval is already {record.status}.")
                 decided = store.decide(approval_id, "approved" if approved else "rejected", approver)
-                llm_kwargs = {"llm": _demo_llm(record.ticket_id)} if record.ticket_id in DEMO_IDS and current_mode() == "demo" else {}
+                llm_kwargs = {}
+                if record.ticket_id in DEMO_IDS and current_mode() == "demo":
+                    reply_override = "Your cancellation has been completed. The order is now cancelled in our demo store." if approved else None
+                    llm_kwargs["llm"] = _demo_llm(record.ticket_id, reply_override)
                 resumed = await run_in_threadpool(app.state.runtime.resume_approval, record.ticket_id, {
                     "status": "approved" if approved else "rejected", "approver": approver,
                     "timestamp": decided.updated_at.isoformat(),
-                }, **llm_kwargs)
+                }, thread_id=record.thread_id, **llm_kwargs)
                 current = store.get(approval_id)
                 if approved and resumed.approval.status == "invalidated" and current.status == "approved":
                     store.invalidate(approval_id, "Approval invalidated after evidence re-validation.")
@@ -239,12 +564,34 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
                 if current.status == "invalidated":
                     body = demo_response(record.ticket_id, resumed, "invalidated")
                     app.state.run_store.save(record.ticket_id, "invalidated", current_mode(), body)
+                    if record.thread_id.startswith("conversation:"):
+                        _, conversation_id, _turn = record.thread_id.split(":", 2)
+                        conversation = app.state.conversations.get(conversation_id)
+                        if conversation is not None:
+                            action_card = public_action(resumed, "invalidated")
+                            app.state.conversations.append_message(
+                                conversation_id, "assistant", customer_reply(resumed, action_card), action_card)
+                            summary = {"status": "blocked", "ticket_id": record.ticket_id,
+                                       "thread_id": record.thread_id, "action": action_card,
+                                       "identity_verified": resumed.identity.verified if resumed.identity else None}
+                            app.state.conversations.save_run(conversation_id, "blocked", summary, action_card)
                     raise HTTPException(409, "Approval invalidated after re-validation.")
                 status = "approved" if approved else "rejected"
                 if approved and resumed.action_result.action_taken:
                     status = "completed"
                 body = demo_response(record.ticket_id, resumed, status)
                 app.state.run_store.save(record.ticket_id, status, current_mode(), body)
+                if record.thread_id.startswith("conversation:"):
+                    _, conversation_id, turn = record.thread_id.split(":", 2)
+                    conversation = app.state.conversations.get(conversation_id)
+                    if conversation is not None:
+                        action_card = public_action(resumed, status)
+                        reply_text = customer_reply(resumed, action_card)
+                        app.state.conversations.append_message(conversation_id, "assistant", reply_text, action_card)
+                        summary = {"status": status, "ticket_id": record.ticket_id,
+                                   "thread_id": record.thread_id, "action": action_card,
+                                   "identity_verified": resumed.identity.verified if resumed.identity else None}
+                        app.state.conversations.save_run(conversation_id, status, summary, action_card)
                 return {"approval": current.model_dump(mode="json"), "run": body}
         except ApprovalNotFound:
             raise HTTPException(404, "Approval not found.") from None
@@ -270,13 +617,19 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
         for lock in [await ticket_lock(ticket_id) for ticket_id in DEMO_IDS]:
             if lock.locked():
                 raise HTTPException(409, "Cannot reset while a demo ticket is running.")
+        if any(lock.locked() for lock in app.state.conversation_locks.values()):
+            raise HTTPException(409, "Cannot reset while a customer conversation is being processed.")
+        if any(item.ticket_id in DEMO_IDS for item in app.state.runtime.approval_store.list_pending()):
+            raise HTTPException(409, "Resolve pending demo approvals before resetting the sandbox.")
         try:
             async with httpx.AsyncClient(timeout=10) as client:
                 response = await client.post(f"{app.state.mock_url}/_reset")
                 response.raise_for_status()
-            app.state.runtime.reset_threads(list(DEMO_IDS))
+            conversation_threads = app.state.conversations.demo_thread_ids(list(DEMO_IDS))
+            app.state.runtime.reset_threads([*DEMO_IDS, *conversation_threads])
             app.state.runtime.approval_store.reset_tickets(list(DEMO_IDS))
             app.state.run_store.reset(list(DEMO_IDS))
+            app.state.conversations.reset_demo(list(DEMO_IDS))
             return {"status": "reset", "ticket_ids": list(DEMO_IDS)}
         except httpx.HTTPError:
             raise HTTPException(502, "Mock sandbox reset failed.") from None

@@ -27,6 +27,7 @@ def await_approval(state: AgentState, services: NodeServices) -> dict[str, Any]:
         summary=state.decision.escalation_summary or state.decision.rationale,
         recommended_action=state.decision.recommended_action or "Review and approve the proposed action.",
         idempotency_key=state.guardrail.idempotency_key or "",
+        thread_id=str(state.ticket.raw.get("_graph_thread_id") or ticket_id),
     )
     response = interrupt({
         "approval_id": record.approval_id,

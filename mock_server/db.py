@@ -29,6 +29,7 @@ def init_db(path: str | None = None) -> None:
         CREATE TABLE IF NOT EXISTS orders (id INTEGER PRIMARY KEY, customer_id INTEGER, data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS tickets (id INTEGER PRIMARY KEY, customer_id INTEGER, data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS tracking (tracking_number TEXT PRIMARY KEY, data TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS products (id INTEGER PRIMARY KEY, data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS idempotency (key TEXT PRIMARY KEY, response TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS write_calls (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
