@@ -8,7 +8,7 @@ def test_dotenv_loader_sets_child_environment_without_printing_values(tmp_path, 
     dotenv.write_text(
         "# comment\n"
         "export LLM_MODE=live\n"
-        "GROQ_API_KEY='gsk_test_fixture_secret_123456789'\n"
+        "GROQ_API_KEY='test-fixture-not-a-provider-key'\n"
         'MESSAGE="hello # customer" # trailing comment\n'
         "UNQUOTED=value # inline comment\n",
         encoding="utf-8",
@@ -19,7 +19,7 @@ def test_dotenv_loader_sets_child_environment_without_printing_values(tmp_path, 
 
     assert loaded == {
         "LLM_MODE": "replay",
-        "GROQ_API_KEY": "gsk_test_fixture_secret_123456789",
+        "GROQ_API_KEY": "test-fixture-not-a-provider-key",
         "MESSAGE": "hello # customer",
         "UNQUOTED": "value",
     }
