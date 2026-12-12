@@ -184,16 +184,25 @@ def _shipment(e: PolicyEvidence) -> PolicyResult | None:
 
 def _shipment_status_inquiry(e: PolicyEvidence, c: Classification) -> PolicyResult | None:
     """Answer a read-only shipping status question from confirmed order state."""
-    if not set(c.intents).intersection({"where_is_order", "shipping_issue"}):
+    intents = set(c.intents)
+    if "where_is_order" not in intents:
         return None
-    if e.fulfillment_status not in {"unfulfilled", "pending"}:
+    if intents.intersection({"refund", "partial_refund", "replace", "reship", "cancel", "address_change"}):
         return None
-    if e.tracking_status not in {"processing", "label_created"}:
+    if e.tracking_status in {"delivered_disputed", "porch_theft_reported", "customs_delay"}:
         return None
+    if e.tracking_status is None:
+        return None
+    if e.tracking_status in {"processing", "label_created"} and e.fulfillment_status in {"unfulfilled", "pending"}:
+        return _result(
+            Resolution.reply_only,
+            "SHIP-9",
+            "The verified order is still being prepared and has no carrier movement to estimate.",
+        )
     return _result(
         Resolution.reply_only,
-        "SHIP-9",
-        "The verified order is still being prepared and has no carrier movement to estimate.",
+        "SHIP-10",
+        "Answer the status inquiry from the latest carrier evidence; do not initiate a remedy unless the customer requests one.",
     )
 
 
@@ -271,7 +280,7 @@ def evaluate_policy(evidence: PolicyEvidence, classification: Classification, *,
     special = _special_requests(evidence, classification)
     if special is not None:
         return special
-    for outcome in (_shipment(evidence), _shipment_status_inquiry(evidence, classification),
+    for outcome in (_shipment_status_inquiry(evidence, classification), _shipment(evidence),
                     _fulfillment(evidence, classification),
                     _exchange(evidence, classification),
                     _item_issue(evidence, classification),

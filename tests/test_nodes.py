@@ -11,6 +11,7 @@ from agent.nodes.decide import decide
 from agent.nodes.identity import identity_check
 from agent.nodes.ingest import ingest
 from agent.nodes.investigate import InvestigationLimitError, investigate
+from agent.nodes.guardrail import guardrail
 from agent.nodes.policy import policy
 from agent.nodes.reply import SAFE_REPLY_TEMPLATE, reply
 from agent.nodes.services import NodeServices
@@ -251,6 +252,18 @@ def test_decider_cannot_upgrade_policy_to_refund():
     assert decision.resolution == Resolution.escalate
     assert decision.escalation_summary == "repeat contact"
     assert decision.recommended_action
+
+
+def test_reply_only_resolution_passes_guardrail_without_a_commerce_write():
+    current = state().model_copy(update={
+        "policy_result": PolicyResult(resolution=Resolution.reply_only, rule_ids=["SHIP-9"],
+                                       reasons=["Status answer only."], auto_approvable=False),
+        "decision": Decision(resolution=Resolution.reply_only, confidence=0.95),
+    })
+    result = guardrail(current)
+    assert result["guardrail"].passed is True
+    assert result["guardrail"].needs_human is False
+    assert result["guardrail"].idempotency_key is None
 
 
 def test_only_act_node_imports_write_tools():

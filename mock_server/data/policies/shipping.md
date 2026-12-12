@@ -8,3 +8,4 @@
 - **SHIP-7**: A parcel returned to sender may be reshipped after the address is confirmed; otherwise escalate for address review.
 - **SHIP-8**: A reported porch theft requires human review of delivery evidence.
 - **SHIP-9**: For a verified status inquiry on an unfulfilled order with processing or label-created status, report that it is being prepared and that no carrier movement or delivery estimate is available yet. Do not promise a ship or delivery date.
+- **SHIP-10**: A status-only inquiry does not authorize a refund, replacement, or reshipment. Explain the latest verified carrier status and take no commerce action unless the customer asks for a remedy; delivery disputes, theft reports, and critical customs delays still require human review.

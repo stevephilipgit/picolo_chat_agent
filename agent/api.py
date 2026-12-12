@@ -92,8 +92,22 @@ def _demo_llm(ticket_id: int, reply_override: str | None = None) -> FakeLLM:
 
 
 def _generic_demo_llm(ticket: dict[str, Any]) -> FakeLLM:
-    """Offline fallback for verified guest conversations outside the three stories."""
+    """Offline script for the safe post-checkout status demo; unknown requests escalate."""
     order_id = ticket.get("order_id")
+    messages = ticket.get("messages", [])
+    latest_customer = next((str(item.get("body", "")) for item in reversed(messages)
+                            if item.get("from") in {"customer", "user"}), "")
+    query = latest_customer.casefold()
+    asks_status = any(term in query for term in ("where is", "where's", "tracking", "ship", "shipping", "order status"))
+    asks_action = any(term in query for term in ("refund", "cancel", "replace", "reship", "change my address"))
+    if asks_status and not asks_action:
+        return FakeLLM({
+            "classify": [{"intents": ["where_is_order"], "order_id": order_id,
+                          "sentiment": "neutral", "urgency": "normal"}],
+            "decide": [{"resolution": "reply_only", "confidence": 0.99, "evidence_refs": [],
+                        "rules_cited": [], "rationale": "Read-only order status inquiry."}],
+            "reply": ["I checked your order. It is still being prepared, and the carrier has not provided a delivery estimate yet. I will share tracking details here when they are available."],
+        })
     return FakeLLM({
         "classify": [{"intents": ["support_request"], "order_id": order_id,
                       "sentiment": "neutral", "urgency": "normal"}],

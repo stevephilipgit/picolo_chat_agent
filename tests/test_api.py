@@ -387,7 +387,7 @@ def test_customer_conversation_refund_is_private_persistent_and_idempotent(tmp_p
     message = {"body": "Please refund my delivered order.", "client_message_id": "customer-turn-5902-a"}
     response = client.post(f"/conversations/{conversation_id}/messages", json=message, headers=headers)
     assert response.status_code == 200, response.text
-    assert response.json()["conversation"]["status"] == "completed"
+    assert response.json()["conversation"]["status"] == "completed", response.json()
     assert response.json()["assistant"]["action"]["status"] == "completed"
     repeated = client.post(f"/conversations/{conversation_id}/messages", json=message, headers=headers)
     assert repeated.status_code == 200
@@ -446,7 +446,7 @@ def test_customer_conversation_approval_updates_the_same_transcript(tmp_path, li
     runtime.close()
 
 
-def test_demo_checkout_to_customer_chat_runs_graph_and_records_only_expected_mock_writes(
+def test_demo_checkout_to_customer_chat_answers_status_with_read_only_tools(
         tmp_path, live_mock, monkeypatch):
     monkeypatch.setenv("LLM_MODE", "demo")
     httpx.post(f"{live_mock}/_reset").raise_for_status()
@@ -469,16 +469,31 @@ def test_demo_checkout_to_customer_chat_runs_graph_and_records_only_expected_moc
         "body": "I just placed this order. When will it ship?", "client_message_id": "checkout-chat-msg-001",
     })
     assert response.status_code == 200, response.text
-    assert response.json()["conversation"]["status"] == "escalated"
-    assert response.json()["assistant"]["action"]["status"] == "escalated"
+    client.headers.update({"X-Operator-Token": "operator-test-token"})
+    debug_detail = client.get(f"/operator/conversations/{cid}").json()
+    assert response.json()["conversation"]["status"] == "completed", {
+        "response": response.json(), "agent_state": debug_detail.get("agent_state"),
+    }
+    assert response.json()["assistant"]["body"] == (
+        "I checked your order. It is still being prepared, and the carrier has not provided a delivery estimate yet. "
+        "I will share tracking details here when they are available."
+    )
+    detail = client.get(f"/operator/conversations/{cid}")
+    assert detail.status_code == 200, detail.text
+    investigate = next(node for node in detail.json()["trace"] if node["node"] == "investigate")
+    assert "get_tracking" in investigate["output_summary"]
+    assert "get_fulfillment" in investigate["output_summary"]
+    assert "get_ticket_history" not in investigate["output_summary"]
     calls = httpx.get(f"{live_mock}/_calls").json()
     paths = [call["path"] for call in calls]
     assert "/shopify/orders" in paths
     assert "/gorgias/tickets" in paths
     assert any(path.startswith("/gorgias/tickets/") and path.endswith("/customer-messages")
                for path in paths)
-    assert any(path.endswith("/escalate") for path in paths)
-    assert not any("/refunds" in path or "/cancel" in path for path in paths)
+    assert any(path.endswith("/customer-messages") for path in paths)
+    assert not any(path.endswith("/escalate") for path in paths)
+    assert not any("/refunds" in path or path.endswith("/cancel") or path.endswith("/replacement")
+                   for path in paths)
     runtime.close()
 
 
@@ -714,3 +729,4 @@ def test_api_payload_errors_and_size_limit(tmp_path):
     client = api_client(RuntimeStub(tmp_path / "agent.db"))
     assert client.post("/tickets/process", json={"subject": "missing id"}).status_code == 422
     assert client.post("/tickets/process", content=b"{" + b" " * (64 * 1024 + 1)).status_code == 413
+

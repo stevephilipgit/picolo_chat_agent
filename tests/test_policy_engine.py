@@ -71,6 +71,14 @@ def test_unfulfilled_shipping_status_inquiry_is_answerable_without_eta(tracking_
     assert "no carrier movement" in result.reasons[0]
 
 
+@pytest.mark.parametrize("tracking_status", ["stuck", "lost", "returned_to_sender"])
+def test_status_only_question_never_initiates_a_shipping_remedy(tracking_status):
+    result = run(ev(fulfillment_status="fulfilled", tracking_status=tracking_status,
+                    days_since_delivery=None, days_since_scan=20), classify("where_is_order"))
+    assert result.resolution == Resolution.reply_only
+    assert result.rule_ids == ["SHIP-10"]
+
+
 
 
 def test_sample_ticket_expected_resolution_is_explicit():

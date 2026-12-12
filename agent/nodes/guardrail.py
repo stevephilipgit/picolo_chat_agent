@@ -17,6 +17,8 @@ def guardrail(state: AgentState, confidence_threshold: float | None = None) -> d
         result = GuardrailResult(passed=False, blocked_reason="Decision differs from policy.", needs_human=True)
     elif state.decision.resolution.value == "escalate":
         result = GuardrailResult(passed=False, blocked_reason="Policy requires human escalation.", needs_human=True)
+    elif state.decision.resolution.value == "reply_only":
+        result = GuardrailResult(passed=True)
     else:
         resolution = state.decision.resolution.value
         order_id = state.classification.order_id or state.evidence.resolved_order_id
