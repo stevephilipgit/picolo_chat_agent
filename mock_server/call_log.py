@@ -17,7 +17,7 @@ class WriteCallLogMiddleware:
             return
         request_path = scope.get("path", "")
         # This maintenance route clears the log and is intentionally not itself logged.
-        if request_path == "/_calls/reset":
+        if request_path in {"/_calls/reset", "/_reset"}:
             await self.app(scope, receive, send)
             return
 

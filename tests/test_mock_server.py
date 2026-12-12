@@ -21,9 +21,9 @@ def test_shopify_endpoints(client):
     assert len(orders) == 4
     assert any(order["id"] == 1099 for order in orders)
     assert client.get("/shopify/orders/1001/fulfillments").status_code == 200
-    assert client.post("/shopify/orders/1002/replacements").status_code == 200
-    assert client.post("/shopify/orders/1001/cancel").status_code == 409
-    assert client.post("/shopify/orders/1040/cancel").status_code == 200
+    assert client.post("/shopify/orders/1002/replacements", headers={"idempotency-key": "replace-1"}).status_code == 200
+    assert client.post("/shopify/orders/1001/cancel", headers={"idempotency-key": "cancel-fulfilled"}).status_code == 409
+    assert client.post("/shopify/orders/1040/cancel", headers={"idempotency-key": "cancel-1040"}).status_code == 200
 
 
 def test_mock_lists_tickets(client):

@@ -54,12 +54,14 @@ def fulfillments(order_id: int):
 @router.post("/orders/{order_id}/refunds")
 def refund(order_id: int, idempotency_key: str = Header(alias="idempotency-key")):
     with store.connect() as connection:
+        connection.execute("BEGIN IMMEDIATE")
         existing = connection.execute("SELECT response FROM idempotency WHERE key = ?", (idempotency_key,)).fetchone()
         if existing:
             return json.loads(existing["response"])
-        result = store.get("orders", "id", order_id)
-        if not result:
+        row = connection.execute("SELECT data FROM orders WHERE id = ?", (order_id,)).fetchone()
+        if row is None:
             raise HTTPException(404, "Order not found")
+        result = json.loads(row["data"])
         if result["financial_status"] == "refunded":
             raise HTTPException(409, "Order is already refunded")
         response = {"id": 900000 + order_id, "order_id": order_id, "status": "success",
@@ -71,29 +73,46 @@ def refund(order_id: int, idempotency_key: str = Header(alias="idempotency-key")
 
 
 @router.post("/orders/{order_id}/replacements")
-def replacement(order_id: int):
-    if not store.get("orders", "id", order_id):
-        raise HTTPException(404, "Order not found")
-    return {"id": 700000 + order_id, "order_id": order_id, "status": "created"}
+def replacement(order_id: int, idempotency_key: str = Header(alias="idempotency-key")):
+    with store.connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        existing = db.execute("SELECT response FROM idempotency WHERE key = ?", (idempotency_key,)).fetchone()
+        if existing:
+            return json.loads(existing["response"])
+        order = db.execute("SELECT 1 FROM orders WHERE id = ?", (order_id,)).fetchone()
+        if order is None:
+            raise HTTPException(404, "Order not found")
+        response = {"id": 700000 + order_id, "order_id": order_id, "status": "created"}
+        db.execute("INSERT INTO idempotency(key, response) VALUES (?, ?)",
+                   (idempotency_key, json.dumps(response)))
+    return response
 
 
 @router.post("/orders/{order_id}/cancel")
-def cancel(order_id: int):
-    result = store.get("orders", "id", order_id)
-    if not result:
-        raise HTTPException(404, "Order not found")
-    if result["fulfillment_status"] == "fulfilled":
-        raise HTTPException(409, "Fulfilled orders cannot be cancelled")
-    result["cancelled_at"] = "now"
-    result["cancelled"] = True
+def cancel(order_id: int, idempotency_key: str = Header(alias="idempotency-key")):
     with store.connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        existing = db.execute("SELECT response FROM idempotency WHERE key = ?", (idempotency_key,)).fetchone()
+        if existing:
+            return json.loads(existing["response"])
+        row = db.execute("SELECT data FROM orders WHERE id = ?", (order_id,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "Order not found")
+        result = json.loads(row["data"])
+        if result["fulfillment_status"] == "fulfilled":
+            raise HTTPException(409, "Fulfilled orders cannot be cancelled")
+        result["cancelled_at"] = "now"
+        result["cancelled"] = True
         db.execute("UPDATE orders SET data = ? WHERE id = ?", (json.dumps(result), order_id))
+        db.execute("INSERT INTO idempotency(key, response) VALUES (?, ?)",
+                   (idempotency_key, json.dumps(result)))
     return result
 
 
 @router.post("/orders/{order_id}/address")
 def update_address(order_id: int, body: dict, idempotency_key: str = Header(alias="idempotency-key")):
     with store.connect() as db:
+        db.execute("BEGIN IMMEDIATE")
         cached = db.execute("SELECT response FROM idempotency WHERE key = ?", (idempotency_key,)).fetchone()
         if cached:
             return json.loads(cached["response"])

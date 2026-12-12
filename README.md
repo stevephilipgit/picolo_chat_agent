@@ -23,6 +23,15 @@ requirements on first run. `scripts/dev.ps1` and `scripts/dev.sh` read local
 existing shell variables take precedence. The application itself does not
 read `.env`. Data defaults to `data/picolo.db` and `agent_data/agent.db`.
 
+For the deterministic customer walkthrough, set `LLM_MODE=demo` in the shell
+or local `.env`; this mode scripts only seeded demo tickets 5901–5903 and makes
+no model-provider calls. Set `APPROVAL_TOKEN` to a private local value before
+starting the servers. The UI requires that token and an approver name for
+approval queue access and decisions. This shared token is suitable only for a
+trusted local demo; it is not user identity, roles, tenant authorization, or
+production authentication. Reset restores all mock seed data and clears the
+demo run history via the UI Reset button.
+
 ## Container configuration
 
 The Dockerfile and compose file expose the mock API on port 8000 and the agent
@@ -71,12 +80,16 @@ write. Re-run the command to refresh these numbers.
 ### Demo steps
 
 1. Start the mock and agent servers with `scripts/dev.ps1` or `scripts/dev.sh`.
-2. Open http://127.0.0.1:8081/ui/ and run a normal ticket.
-3. Select demo ticket **5901**, “Demo approval: cancel high-value
-   unfulfilled order,” and click Run Analysis.
-4. Open Pending approvals and approve or reject the request. Approval
-   revalidates the order before any write.
-5. Open Scorecard to see the latest mode, run date, and measured results.
+2. Open http://127.0.0.1:8081/ui/ and load demo ticket **5902**. Run it;
+   verify the capped refund and reply in the action panel and mock call log.
+3. Load demo ticket **5901**. Confirm it pauses as pending with no cancel
+   write. Enter an approver name and token, then approve or reject. Approval
+   refetches the order and reruns policy/guardrail before cancellation.
+4. Load demo ticket **5903**. Confirm the email mismatch is explicit, the
+   result is escalated, and the call log contains no Shopify write.
+5. Use Reset between presentations to reseed mock state and clear demo
+   checkpoints, approvals, run records, and call log. Re-run all three.
+6. Open Scorecard to see its mode, run date, and measured results.
 
 ### Modes and tradeoffs
 
@@ -115,8 +128,9 @@ for batches of five and the Groq quota-header command.
 
 - Shopify, Gorgias, and carrier integrations are mock-only. Writes update the
   local mock database and call log; they do not contact those vendors.
-- The agent API has no authentication or authorization layer. Keep it on a
-  trusted local network; do not expose it publicly.
+- Approval reads, decisions, and demo reset require a shared local token and
+  named approver. Other API routes have no authentication. Keep both services
+  on loopback/trusted local network; do not expose publicly.
 - Groq free-tier request and token quotas can change and may be exhausted.
   The daily local request budget is a separate guardrail, not a provider quota
   guarantee. Replay avoids model requests only for requests already recorded.
@@ -205,12 +219,12 @@ ReadTools and WriteTools use the shared synchronous ApiClient in agent/tools/cli
 
 The UI at `/ui/` provides:
 
-- Ticket picker with 25 scenarios
+- Ticket picker with seeded tickets and a separate demo list
 - Run button to execute the pipeline live
 - Live step highlighting (ingest → classify → … → audit)
 - Evidence rendering with textContent only (no innerHTML for ticket/customer text)
 - Rule hit display
-- Decision display
+- Decision, rationale, identity check, policy evidence, and approval status
 - Reply (linter) display
 - Approvals queue display
 - Scorecard page with resolution/action accuracy metrics

@@ -47,8 +47,9 @@ flowchart TD
     Mock --> CallLog[GET /_calls and reset]
     Runtime --> Checkpoint[(Agent checkpoint SQLite)]
     Pause --> ApprovalDB[(agent_data/agent.db ApprovalStore)]
+    AgentAPI --> RunStore[(agent_data/agent.db durable ticket run status)]
 
-    LLMRouter[LLM mode router: fake / replay / record / live] -.-> Classify
+    LLMRouter[LLM mode router: demo / fake / replay / record / live] -.-> Classify
     LLMRouter -.-> Decide
     LLMRouter -.-> Reply
     LLMRouter -.-> Regenerate
@@ -61,6 +62,15 @@ The agent API and mock service are separate processes. The browser talks to
 the agent API on port 8081; graph read and write tools call the mock service
 on port 8000. The mock service owns `data/picolo.db`, including its write-call
 log. The agent owns approval and checkpoint state under `agent_data/`.
+
+The API also persists per-ticket run status and responses in the agent SQLite
+database. A per-ticket async lock prevents concurrent duplicate runs in one
+API process, and a SQLite primary-key reservation arbitrates duplicate starts
+across processes. These demo controls are not a distributed job queue. The
+prepared `demo` LLM mode is restricted to ticket IDs 5901, 5902, and 5903 and
+uses deterministic scripts without network calls. The UI exposes the demo
+reset route, which is authorized with the shared local approval token and
+restores the mock seed plus graph, approval, run, and call-log state.
 
 ## Pipeline and policy order
 

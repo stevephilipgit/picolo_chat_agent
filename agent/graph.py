@@ -3,6 +3,7 @@
 import os
 import sqlite3
 import time
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -14,7 +15,7 @@ from langgraph.types import Command
 
 from agent.approvals import ApprovalStore
 from agent.idempotency import make_idempotency_key
-from agent.llm import build_llm, LLM, ModelSettings
+from agent.llm import build_llm, FakeLLM, LLM, ModelSettings
 from agent.nodes import act as act_node
 from agent.nodes import audit as audit_node
 from agent.nodes import approval as approval_node
@@ -55,7 +56,9 @@ def initial_state(ticket: dict[str, Any]) -> AgentState:
 
 
 def default_llm() -> LLM:
-    """Pick the provider from LLM_MODE/LLM_PROVIDER (fake|replay|record|live)."""
+    """Pick the configured provider; demo mode always remains offline."""
+    if os.getenv("LLM_MODE", "live").strip().lower() == "demo":
+        return FakeLLM()
     return build_llm()
 
 
@@ -102,22 +105,32 @@ class GraphRuntime:
         self.services.read_tools.client.close()
         self._connection.close()
 
-    def process(self, ticket: dict[str, Any]) -> AgentState:
+    def _graph_for_llm(self, llm: LLM | None):
+        if llm is None:
+            return self.graph
+        services = replace(self.services, llm=llm)
+        return build_graph(services, self.checkpointer, self.approval_store)
+
+    def process(self, ticket: dict[str, Any], *, llm: LLM | None = None) -> AgentState:
         ticket_id = int(ticket["id"])
         config = {"configurable": {"thread_id": str(ticket_id)}}
-        snapshot = self.graph.get_state(config)
+        graph = self._graph_for_llm(llm)
+        snapshot = graph.get_state(config)
         if snapshot.next:
             value = snapshot.values
             return value if isinstance(value, AgentState) else AgentState.model_validate(value)
-        result = self.graph.invoke(initial_state(ticket), config)
+        if snapshot.values:
+            value = snapshot.values
+            return value if isinstance(value, AgentState) else AgentState.model_validate(value)
+        result = graph.invoke(initial_state(ticket), config)
         if isinstance(result, AgentState):
             return result
         state_values = {key: value for key, value in result.items() if key in AgentState.model_fields}
         return AgentState.model_validate(state_values)
 
-    def resume_approval(self, ticket_id: int, payload: dict[str, Any]) -> AgentState:
+    def resume_approval(self, ticket_id: int, payload: dict[str, Any], *, llm: LLM | None = None) -> AgentState:
         config = {"configurable": {"thread_id": str(ticket_id)}}
-        result = self.graph.invoke(Command(resume=payload), config)
+        result = self._graph_for_llm(llm).invoke(Command(resume=payload), config)
         if isinstance(result, AgentState):
             return result
         state_values = {key: value for key, value in result.items() if key in AgentState.model_fields}
@@ -131,6 +144,21 @@ class GraphRuntime:
         value = snapshot.values
         state = value if isinstance(value, AgentState) else AgentState.model_validate(value)
         return state.audit
+
+    def reset_threads(self, ticket_ids: list[int]) -> None:
+        """Clear checkpoint rows for an explicit set of local demo tickets."""
+        if not ticket_ids:
+            return
+        marks = ",".join("?" for _ in ticket_ids)
+        tables = {row[0] for row in self._connection.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+        for table in ("checkpoint_writes", "checkpoints", "checkpoint_blobs"):
+            if table in tables:
+                self._connection.execute(
+                    f'DELETE FROM "{table}" WHERE thread_id IN ({marks})',
+                    [str(ticket_id) for ticket_id in ticket_ids],
+                )
+        self._connection.commit()
 
 
 def build_graph(services: NodeServices, checkpointer: SqliteSaver,
@@ -232,8 +260,10 @@ def build_graph(services: NodeServices, checkpointer: SqliteSaver,
         lambda state: "failure" if state.errors else ("act" if state.guardrail and state.guardrail.passed else "invalidated"),
         {"failure": "failure_escalate", "act": "act", "invalidated": "approval_invalidated"},
     )
-    builder.add_edge("approval_rejected", "audit")
-    builder.add_edge("approval_invalidated", "audit")
+    # Rejections and invalidations must deliver the customer-facing holding
+    # response through the same linter + idempotent mock delivery path.
+    _edge_or_escalate(builder, "approval_rejected", "reply")
+    _edge_or_escalate(builder, "approval_invalidated", "reply")
     _edge_or_escalate(builder, "act", "reply")
     _edge_or_escalate(builder, "reply", "audit")
     builder.add_edge("audit", END)

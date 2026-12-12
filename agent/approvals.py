@@ -128,6 +128,13 @@ class ApprovalStore:
                 (timestamp, reason, approval_id),
             )
 
+    def reset_tickets(self, ticket_ids: list[int]) -> None:
+        if not ticket_ids:
+            return
+        marks = ",".join("?" for _ in ticket_ids)
+        with self._connect() as db:
+            db.execute(f"DELETE FROM approvals WHERE ticket_id IN ({marks})", ticket_ids)
+
     @staticmethod
     def _record(row: sqlite3.Row) -> ApprovalRecord:
         return ApprovalRecord(

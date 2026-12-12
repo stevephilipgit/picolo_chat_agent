@@ -16,6 +16,19 @@ def test_ui_is_connected_to_real_run_approval_and_scorecard_routes():
     source = (ROOT / "ui" / "app.js").read_text(encoding="utf-8")
     for endpoint in ("/tickets", "/tickets/process", "/approvals", "/evals/scorecard", "/mock/calls"):
         assert endpoint in source
+    for endpoint in ("/demo/reset", "X-Approval-Token", "X-Approver"):
+        assert endpoint in source
+
+
+def test_ui_has_distinct_truthful_run_states_and_safety_panels():
+    html = (ROOT / "ui" / "index.html").read_text(encoding="utf-8")
+    source = (ROOT / "ui" / "app.js").read_text(encoding="utf-8")
+    for label in ("APPROVER NAME", "LOCAL DEMO APPROVAL TOKEN", "Evidence", "Guardrail",
+                  "Decision and reply", "Action and mock call log"):
+        assert label in html
+    for field in ("state.run_status", "state.identity?.verified", "state.evidence?.policy_chunks",
+                  "state.approval?.status", "state.action_result?.api_response"):
+        assert field in source
 
 
 def test_ui_pipeline_uses_architecture_order_and_combines_identity_checks():

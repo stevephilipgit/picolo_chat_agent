@@ -18,6 +18,11 @@ from agent.state import AuditEntry, Classification
 from evals.fake_scripts import scripts_for
 
 
+@pytest.fixture(autouse=True)
+def api_test_authorization(monkeypatch):
+    monkeypatch.setenv("APPROVAL_TOKEN", "pytest-token")
+
+
 class RuntimeStub:
     def __init__(self, path, mock_url=None):
         self.approval_store = ApprovalStore(str(path))
@@ -54,9 +59,11 @@ class RuntimeStub:
 def api_client(runtime):
     app = create_app(runtime)
     async def missing_ticket(_ticket_id):
-        return httpx.Response(404)
+        return None
     app.state.fetch_ticket = missing_ticket
-    return TestClient(app)
+    client = TestClient(app)
+    client.headers.update({"X-Approval-Token": "pytest-token", "X-Approver": "Test Operator"})
+    return client
 
 
 @pytest.fixture(scope="module")
@@ -110,6 +117,7 @@ def test_real_graph_concurrent_duplicate_has_one_mock_write(tmp_path, live_mock)
     })
     runtime = GraphRuntime(str(tmp_path / "real-graph.db"), llm=llm, api_base_url=live_mock)
     app = create_app(runtime)
+    app.state.mock_url = live_mock
     async def fetch_seeded(ticket_id):
         async with httpx.AsyncClient() as client:
             return await client.get(f"{live_mock}/gorgias/tickets/{ticket_id}")
@@ -156,6 +164,7 @@ def make_demo_graph_client(tmp_path, live_mock):
     llm = FakeLLM(scripts_for(scenario))
     runtime = GraphRuntime(str(tmp_path / "demo-graph.db"), llm=llm, api_base_url=live_mock)
     app = create_app(runtime)
+    app.state.mock_url = live_mock
     async def fetch_seeded(ticket_id):
         async with httpx.AsyncClient() as client:
             return await client.get(f"{live_mock}/gorgias/tickets/{ticket_id}")
@@ -171,13 +180,96 @@ def test_demo_approval_ticket_is_listed_separately(tmp_path, live_mock, monkeypa
     assert any(ticket["id"] == 5901 for ticket in response.json()["demo_tickets"])
 
 
+@pytest.mark.parametrize("ticket_id,expected_path,forbidden_prefix", [
+    (5902, "/shopify/orders/1100/refunds", "/shopify/orders/"),
+    (5903, "/gorgias/tickets/5903/escalate", "/shopify/orders/1101/"),
+])
+def test_demo_auto_refund_and_identity_mismatch_are_real_graph_runs(
+        tmp_path, live_mock, monkeypatch, ticket_id, expected_path, forbidden_prefix):
+    monkeypatch.setenv("LLM_MODE", "demo")
+    httpx.post(f"{live_mock}/_reset").raise_for_status()
+    httpx.post(f"{live_mock}/_calls/reset").raise_for_status()
+    from mock_server.seed import seed_database
+    seed_database()
+    runtime = GraphRuntime(str(tmp_path / f"graph-{ticket_id}.db"), llm=FakeLLM(), api_base_url=live_mock)
+    app = create_app(runtime)
+    app.state.mock_url = live_mock
+    async def fetch_seeded(ticket):
+        async with httpx.AsyncClient() as client:
+            return await client.get(f"{live_mock}/gorgias/tickets/{ticket}")
+    app.state.fetch_ticket = fetch_seeded
+    client = TestClient(app)
+    response = client.post("/tickets/process", json={"id": ticket_id})
+    assert response.status_code == 200, response.text
+    state = response.json()
+    assert state["run_status"] == ("completed" if ticket_id == 5902 else "escalated")
+    assert state["identity"]["verified"] is (ticket_id == 5902)
+    calls = httpx.get(f"{live_mock}/_calls").json()
+    assert any(call["path"] == expected_path for call in calls)
+    if ticket_id == 5903:
+        assert not any(call["path"].startswith(forbidden_prefix) for call in calls)
+    else:
+        assert any(call["path"] == "/gorgias/tickets/5902/messages" for call in calls)
+    runtime.close()
+
+
+def test_demo_reset_makes_all_three_scenarios_repeatable(tmp_path, live_mock, monkeypatch):
+    monkeypatch.setenv("LLM_MODE", "demo")
+    monkeypatch.setenv("APPROVAL_TOKEN", "pytest-token")
+    from mock_server.seed import seed_database
+    seed_database()
+    runtime = GraphRuntime(str(tmp_path / "reset-demo.db"), llm=FakeLLM(), api_base_url=live_mock)
+    app = create_app(runtime)
+    app.state.mock_url = live_mock
+    async def fetch_seeded(ticket_id):
+        async with httpx.AsyncClient() as client:
+            return await client.get(f"{live_mock}/gorgias/tickets/{ticket_id}")
+    app.state.fetch_ticket = fetch_seeded
+    client = TestClient(app)
+    client.headers.update({"X-Approval-Token": "pytest-token", "X-Approver": "Demo Operator"})
+    for ticket_id in (5902, 5901, 5903):
+        response = client.post("/tickets/process", json={"id": ticket_id})
+        assert response.status_code == 200, response.text
+        if ticket_id == 5901:
+            approval = runtime.approval_store.list_pending()[0]
+            assert client.post(f"/approvals/{approval.approval_id}/reject").status_code == 200
+    calls = httpx.get(f"{live_mock}/_calls").json()
+    paths = {call["path"] for call in calls}
+    assert "/shopify/orders/1100/refunds" in paths
+    assert "/gorgias/tickets/5903/escalate" in paths
+    assert "/shopify/orders/1099/cancel" not in paths
+    assert client.post("/demo/reset").status_code == 200
+    assert client.get("/tickets/5902/run").status_code == 404
+    assert httpx.get(f"{live_mock}/_calls").json() == []
+    rerun = client.post("/tickets/process", json={"id": 5902})
+    assert rerun.status_code == 200, rerun.text
+    assert any(call["path"] == "/shopify/orders/1100/refunds"
+               for call in httpx.get(f"{live_mock}/_calls").json())
+    runtime.close()
+
+
+def test_approval_requires_configured_token_and_named_actor(tmp_path, monkeypatch):
+    runtime = RuntimeStub(tmp_path / "secure-approval.db")
+    record = runtime.approval_store.ensure_pending(7001, "cancel", "summary", "review", "key")
+    monkeypatch.setenv("APPROVAL_TOKEN", "secret-for-test")
+    client = TestClient(create_app(runtime))
+    assert client.get("/approvals").status_code == 401
+    assert client.post(f"/approvals/{record.approval_id}/approve").status_code == 401
+    client.headers.update({"X-Approval-Token": "secret-for-test"})
+    assert client.post(f"/approvals/{record.approval_id}/approve").status_code == 400
+    assert runtime.approval_store.get(record.approval_id).status == "pending"
+
+
 @pytest.mark.parametrize("action,expected_status", [("approve", "approved"), ("reject", "rejected")])
-def test_demo_approval_decision_end_to_end(tmp_path, live_mock, action, expected_status):
+def test_demo_approval_decision_end_to_end(tmp_path, live_mock, action, expected_status, monkeypatch):
+    monkeypatch.setenv("LLM_MODE", "demo")
+    monkeypatch.setenv("APPROVAL_TOKEN", "pytest-token")
     client, runtime = make_demo_graph_client(tmp_path, live_mock)
     processed = client.post("/tickets/process", json={"id": 5901})
     assert processed.status_code == 200
     assert runtime.approval_store.list_pending()[0].ticket_id == 5901
     approval_id = runtime.approval_store.list_pending()[0].approval_id
+    client.headers.update({"X-Approval-Token": "pytest-token", "X-Approver": "Demo Operator"})
     response = client.post(f"/approvals/{approval_id}/{action}")
     assert response.status_code == 200
     assert runtime.approval_store.get(approval_id).status == expected_status
@@ -187,10 +279,13 @@ def test_demo_approval_decision_end_to_end(tmp_path, live_mock, action, expected
         assert any(call["path"] == "/gorgias/tickets/5901/messages" for call in calls)
     else:
         assert not any("/shopify/orders/" in call["path"] for call in calls)
+        assert any(call["path"] == "/gorgias/tickets/5901/messages" for call in calls)
     runtime.close()
 
 
-def test_demo_approval_is_aborted_when_revalidation_changes_order(tmp_path, live_mock):
+def test_demo_approval_is_aborted_when_revalidation_changes_order(tmp_path, live_mock, monkeypatch):
+    monkeypatch.setenv("LLM_MODE", "demo")
+    monkeypatch.setenv("APPROVAL_TOKEN", "pytest-token")
     client, runtime = make_demo_graph_client(tmp_path, live_mock)
     assert client.post("/tickets/process", json={"id": 5901}).status_code == 200
     record = runtime.approval_store.list_pending()[0]
@@ -200,11 +295,13 @@ def test_demo_approval_is_aborted_when_revalidation_changes_order(tmp_path, live
         order = json.loads(raw)
         order["fulfillment_status"] = "fulfilled"
         db.execute("UPDATE orders SET data = ? WHERE id = 1099", (json.dumps(order),))
+    client.headers.update({"X-Approval-Token": "pytest-token", "X-Approver": "Demo Operator"})
     response = client.post(f"/approvals/{record.approval_id}/approve")
     assert response.status_code == 409
     assert runtime.approval_store.get(record.approval_id).status == "invalidated"
     calls = httpx.get(f"{live_mock}/_calls").json()
     assert not any("/shopify/orders/" in call["path"] for call in calls)
+    assert any(call["path"] == "/gorgias/tickets/5901/messages" for call in calls)
     runtime.close()
 
 

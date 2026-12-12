@@ -105,6 +105,30 @@ def seed_database(path: str | None = None) -> None:
             "messages": [{"from": "customer", "body": "Please cancel this unfulfilled order."}],
         }
         db.execute("INSERT INTO tickets VALUES (?, ?, ?)", (5901, 1, json.dumps(demo_ticket)))
+
+        # Prepared customer-demo records: capped refund and identity mismatch.
+        for order_id, customer_id, age_days, amount in ((1100, 2, 3, 5000), (1101, 3, 2, 4500)):
+            order = {"id": order_id, "customer_id": customer_id,
+                     "email": customers[customer_id - 1]["email"],
+                     "created_at": (now - timedelta(days=age_days)).isoformat(),
+                     "total_price_cents": amount, "currency": "USD", "financial_status": "paid",
+                     "fulfillment_status": "fulfilled", "tracking_number": f"MOCK{order_id}",
+                     "tracking_status": "delivered"}
+            db.execute("INSERT INTO orders VALUES (?, ?, ?)", (order_id, customer_id, json.dumps(order)))
+            db.execute("INSERT INTO tracking VALUES (?, ?)", (f"MOCK{order_id}", json.dumps({
+                "tracking_number": f"MOCK{order_id}", "status": "delivered", "events": [{
+                    "status": "delivered", "message": "Delivered",
+                    "timestamp": (now - timedelta(days=1)).isoformat()}]})))
+        for ticket_id, customer_id, order_id, email, subject, body in [
+            (5902, 2, 1100, customers[1]["email"], "Demo automatic capped refund",
+             "My order was delivered two days ago. I would like a refund."),
+            (5903, 3, 1101, "unverified-demo@example.com", "Demo identity mismatch escalation",
+             "I want a refund for this order."),
+        ]:
+            ticket = {"id": ticket_id, "customer_id": customer_id, "email": email,
+                      "order_id": order_id, "subject": subject, "status": "open", "is_demo": True,
+                      "messages": [{"from": "customer", "body": body}]}
+            db.execute("INSERT INTO tickets VALUES (?, ?, ?)", (ticket_id, customer_id, json.dumps(ticket)))
         for ticket_id, customer_id, order_id, email, subject in [
             (5011, 2, 1036, "mismatch@example.com", "Order email mismatch"),
             (5012, 3, None, customers[2]["email"], "Missing order id"),

@@ -22,7 +22,10 @@
     target.classList.add('hidden');
   };
   async function request(path, options = {}) {
-    const response = await fetch(path, options);
+    const headers = new Headers(options.headers || {});
+    if ($('#approvalToken')?.value) headers.set('X-Approval-Token', $('#approvalToken').value);
+    if ($('#approverName')?.value) headers.set('X-Approver', $('#approverName').value);
+    const response = await fetch(path, { ...options, headers });
     let body;
     try { body = await response.json(); } catch { body = {}; }
     if (!response.ok) throw new Error(body.detail || `Request failed (${response.status})`);
@@ -120,6 +123,20 @@
     clearError(errorBanner);
   }
 
+  async function resetDemo() {
+    clearError(errorBanner);
+    if ($('#modeBadge').textContent.toLowerCase() !== 'demo') {
+      resetRun();
+      return;
+    }
+    try {
+      await request('/demo/reset', { method: 'POST' });
+      resetRun();
+      await loadTickets();
+      await loadCalls();
+    } catch (error) { showError(errorBanner, error.message); }
+  }
+
   function renderPipeline(entries) {
     pipeline.replaceChildren();
     const audit = entries || [];
@@ -174,6 +191,10 @@
     evidenceBox.replaceChildren();
     appendKV(evidenceBox, 'Ticket', `${raw.id ?? '—'} · ${ticket.normalized?.subject || raw.subject || 'Untitled'}`);
     appendKV(evidenceBox, 'Customer', raw.email || ticket.normalized?.email || '—');
+    appendKV(evidenceBox, 'Workflow stage', state.run_status || 'processed');
+    appendKV(evidenceBox, 'Identity check', state.identity?.verified === null || state.identity?.verified === undefined
+      ? 'not recorded' : state.identity.verified ? 'verified' : `mismatch: ${state.identity.reason || 'details did not match'}`);
+    appendKV(evidenceBox, 'Applicable policy', (state.evidence?.policy_chunks || []).map(item => `${item.rule_id} (${item.source}): ${item.text}`).join('\n') || 'No policy excerpt recorded');
     const messages = raw.messages || [];
     appendKV(evidenceBox, 'Messages', messages.map(item => `${item.from || 'unknown'}: ${item.body || ''}`).join('\n') || 'No ticket messages');
     appendKV(evidenceBox, 'Orders', JSON.stringify(evidence.orders || []));
@@ -197,8 +218,10 @@
     const decisionBox = $('#decision');
     decisionBox.replaceChildren();
     appendKV(decisionBox, 'Resolution', state.decision?.resolution || '—');
+    appendKV(decisionBox, 'Approval status', state.approval?.status || (state.run_status === 'pending' ? 'pending' : 'not required'));
     appendKV(decisionBox, 'Confidence', state.decision?.confidence ?? '—');
     appendKV(decisionBox, 'Rationale', state.decision?.rationale || '—');
+    appendKV(decisionBox, 'Proposed action', state.decision?.recommended_action || state.decision?.resolution || '—');
 
     const replyBox = $('#reply');
     replyBox.replaceChildren();
@@ -254,7 +277,7 @@
       });
       renderState(state);
       renderPipeline(state.audit);
-      $('#runMeta').textContent = `${Math.round(performance.now() - started)} ms total · ${state.errors?.length ? 'completed with errors' : 'complete'}`;
+      $('#runMeta').replaceChildren(el('span', `tag state-${state.run_status || 'completed'}`, state.run_status || 'completed'), document.createTextNode(` ${Math.round(performance.now() - started)} ms total`));
       await loadCalls();
     } catch (error) {
       showError(errorBanner, error.message);
@@ -282,7 +305,12 @@
             clearError($('#approvalError'));
             button.disabled = true;
             try {
-              await request(`/approvals/${encodeURIComponent(approval.approval_id)}/${action}`, { method: 'POST' });
+              const outcome = await request(`/approvals/${encodeURIComponent(approval.approval_id)}/${action}`, { method: 'POST' });
+              if (outcome.run) {
+                renderState(outcome.run);
+                renderPipeline(outcome.run.audit);
+                await loadCalls();
+              }
               await loadApprovals();
             } catch (error) { showError($('#approvalError'), error.message); button.disabled = false; }
           });
@@ -331,7 +359,7 @@
     if (button.dataset.page === 'scorecard') loadScorecard();
   }));
   runButton.addEventListener('click', runTicket);
-  $('#resetBtn').addEventListener('click', resetRun);
+  $('#resetBtn').addEventListener('click', resetDemo);
   $('#refreshApprovals').addEventListener('click', loadApprovals);
   $('#refreshScorecard').addEventListener('click', loadScorecard);
   loadStatus();

@@ -7,6 +7,7 @@ from agent.llm import InvestigationStep
 from agent.nodes.common import audited
 from agent.nodes.services import NodeServices
 from agent.state import AgentState, EvidenceBundle, EvidenceFact
+from agent.tools.client import ApiNotFound
 
 
 class InvestigationLimitError(RuntimeError):
@@ -104,8 +105,14 @@ def _investigate_sync(state: AgentState, services: NodeServices) -> dict:
     ticket_email = state.ticket.normalized.email
     customer_id = state.ticket.raw.get("customer_id")
     if ticket_email:
-        customer = call("get_customer", email=ticket_email)
-        customer_id = customer.id
+        try:
+            customer = call("get_customer", email=ticket_email)
+            customer_id = customer.id
+        except ApiNotFound:
+            # An unknown email is itself useful identity evidence. Continue with
+            # the ticket's associated customer/order so the identity gate can
+            # compare both records and block writes instead of losing the order.
+            facts["get_customer"] = {"not_found": True, "email": ticket_email}
     if state.classification.order_id is None and customer_id is not None:
         candidates = call("list_orders", customer_id=customer_id)
         matching = [order for order in candidates if order.email.casefold() == ticket_email.casefold()]
