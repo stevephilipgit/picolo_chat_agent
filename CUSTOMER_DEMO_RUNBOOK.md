@@ -27,13 +27,24 @@ the mock write log.
 |---|---|---|
 | 5902 | Capped refund completes automatically | Customer message says refund only after mock refund succeeds; operator call log contains the refund and reply writes. |
 | 5901 | Cancellation pauses for approval | Before approval, no cancellation write exists. Approve to re-fetch evidence and cancel, or reject to send a rejection response without a commerce write. |
-| 5903 | Identity mismatch escalates | Customer receives a safe escalation response; mock log contains escalation/reply but no Shopify write. |
+| 5903 | Identity mismatch escalates | Customer receives a safe escalation response; mock log contains escalation/reply but no Shopify write. The operator queue lists the customer message for review and takeover. |
 
 For 5901, enter the configured operator token and approval token in the
 console, plus an approver display name. The API revalidates order evidence
 before approving a write. If evidence changes, approval is invalidated and no
 commerce write occurs. Approval and rejection are terminal; a conversation
 cannot be approved twice or rejected after approval.
+
+For a handoff such as 5903, open the escalation queue in `/operator` and select
+the ticket row. Review the customer message, identity result, evidence, policy,
+and mock call log. Enter an operator name and choose **Take over conversation**.
+The status changes to `human_owned`; new customer messages stay in the same
+transcript and are not sent back through the agent graph. Reply in the takeover
+panel. The response is written to mock Gorgias with an idempotency key and
+appears in the customer transcript. The operator queue refreshes every five
+seconds; the customer chat checks for replies every four seconds during
+handoff. The operator name is a local owner label, not production
+authentication or role authorization.
 
 ## Customer session behavior
 

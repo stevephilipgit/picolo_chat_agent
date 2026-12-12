@@ -86,6 +86,33 @@ def test_app_lifespan_closes_owned_runtime_but_not_injected_runtime(tmp_path, mo
     injected_runtime.close()
 
 
+def test_conversation_store_migrates_existing_sessions_for_takeover(tmp_path):
+    database = tmp_path / "pre-takeover.db"
+    with sqlite3.connect(database) as db:
+        db.execute("""CREATE TABLE conversations (
+            conversation_id TEXT PRIMARY KEY, token_hash TEXT NOT NULL,
+            customer_id INTEGER, email TEXT NOT NULL, order_id INTEGER,
+            ticket_id INTEGER NOT NULL, scenario_ticket_id INTEGER,
+            status TEXT NOT NULL, latest_run_json TEXT,
+            created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        )""")
+        db.execute("""CREATE TABLE conversation_messages (
+            message_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            conversation_id TEXT NOT NULL REFERENCES conversations(conversation_id),
+            role TEXT NOT NULL, body TEXT NOT NULL, created_at TEXT NOT NULL,
+            action_json TEXT, client_message_id TEXT
+        )""")
+    from agent.conversations import ConversationStore
+    store = ConversationStore(str(database))
+    conversation, _token = store.create(customer_id=None, email="guest@example.com", order_id=None,
+                                        ticket_id=700001)
+    assert conversation["human_owner"] is None
+    assert conversation["human_owned_at"] is None
+    with sqlite3.connect(database) as db:
+        columns = {row[1] for row in db.execute("PRAGMA table_info(conversations)")}
+    assert {"human_owner", "human_owned_at"} <= columns
+
+
 @pytest.fixture(scope="module")
 def live_mock(tmp_path_factory):
     database = tmp_path_factory.mktemp("agent-api-mock") / "mock.db"
@@ -413,6 +440,87 @@ def test_customer_conversation_identity_mismatch_escalates_without_shopify_write
     calls = httpx.get(f"{live_mock}/_calls").json()
     assert any(call["path"] == "/gorgias/tickets/5903/escalate" for call in calls)
     assert not any(call["path"].startswith("/shopify/orders/1101/") for call in calls)
+    runtime.close()
+
+
+def test_free_text_handoff_live_queue_takeover_and_human_reply(tmp_path, live_mock, monkeypatch):
+    monkeypatch.setenv("LLM_MODE", "demo")
+    monkeypatch.setenv("OPERATOR_TOKEN", "operator-test-token")
+    httpx.post(f"{live_mock}/_reset").raise_for_status()
+    httpx.post(f"{live_mock}/_calls/reset").raise_for_status()
+    from mock_server.seed import seed_database
+    seed_database()
+    runtime = GraphRuntime(str(tmp_path / "human-handoff.db"), llm=FakeLLM(), api_base_url=live_mock)
+    app = create_app(runtime)
+    app.state.mock_url = live_mock
+
+    async def fetch_seeded(ticket_id):
+        async with httpx.AsyncClient() as client:
+            return await client.get(f"{live_mock}/gorgias/tickets/{ticket_id}")
+
+    app.state.fetch_ticket = fetch_seeded
+    client = TestClient(app)
+    client.headers.update({"X-Operator-Token": "operator-test-token"})
+    created = client.post("/conversations", json={"email": "customer2@example.com", "order_id": 1100})
+    assert created.status_code == 200, created.text
+    conversation_id = created.json()["conversation"]["id"]
+    customer_headers = {"X-Conversation-Token": created.json()["access_token"]}
+    customer_message = {
+        "body": "My parcel says delivered but I cannot find it. Please investigate.",
+        "client_message_id": "free-text-handoff-1",
+    }
+    first = client.post(f"/conversations/{conversation_id}/messages", headers=customer_headers,
+                        json=customer_message)
+    assert first.status_code == 200, first.text
+    assert first.json()["conversation"]["status"] == "escalated"
+    assert first.json()["assistant"]["action"]["status"] == "escalated"
+
+    operator_headers = {"X-Operator-Token": "operator-test-token", "X-Operator-Name": "Avery Support"}
+    queue = client.get("/operator/conversations", headers=operator_headers)
+    assert queue.status_code == 200
+    queue_row = next(row for row in queue.json() if row["id"] == conversation_id)
+    ticket_id = queue_row["ticket_id"]
+    assert queue_row["status"] == "escalated"
+    assert queue_row["latest_customer_message"] == customer_message["body"]
+    assert TestClient(app).post(f"/operator/conversations/{conversation_id}/takeover").status_code == 401
+
+    taken = client.post(f"/operator/conversations/{conversation_id}/takeover", headers=operator_headers)
+    assert taken.status_code == 200, taken.text
+    assert taken.json()["conversation"]["id"] == conversation_id
+    assert taken.json()["conversation"]["status"] == "human_owned"
+    assert taken.json()["conversation"]["human_owner"] == "Avery Support"
+    assert taken.json()["conversation"]["human_owned_at"]
+    assert client.post(f"/operator/conversations/{conversation_id}/takeover",
+                       headers={**operator_headers, "X-Operator-Name": "Another Operator"}).status_code == 409
+
+    follow_up = client.post(f"/conversations/{conversation_id}/messages", headers=customer_headers,
+                            json={"body": "I checked the front desk too.",
+                                  "client_message_id": "free-text-handoff-2"})
+    assert follow_up.status_code == 200, follow_up.text
+    assert follow_up.json()["assistant"] is None
+    assert follow_up.json()["conversation"]["status"] == "human_owned"
+    assert follow_up.json()["handoff"]["status"] == "human_owned"
+    assert client.post(f"/operator/conversations/{conversation_id}/messages",
+                       headers={**operator_headers, "X-Operator-Name": "Another Operator"},
+                       json={"body": "Not the owner.", "client_message_id": "wrong-owner-reply"}).status_code == 403
+
+    reply = {"body": "Thanks for checking. I am reviewing the carrier details and will follow up here.",
+             "client_message_id": "human-reply-handoff-1"}
+    sent = client.post(f"/operator/conversations/{conversation_id}/messages", headers=operator_headers, json=reply)
+    assert sent.status_code == 200, sent.text
+    assert sent.json()["message"]["role"] == "operator"
+    assert sent.json()["conversation"]["status"] == "human_owned"
+    repeated = client.post(f"/operator/conversations/{conversation_id}/messages", headers=operator_headers, json=reply)
+    assert repeated.status_code == 200
+    transcript = client.get(f"/conversations/{conversation_id}", headers=customer_headers).json()
+    assert transcript["messages"][-1]["body"] == reply["body"]
+    assert transcript["messages"][-1]["role"] == "operator"
+    calls = httpx.get(f"{live_mock}/_calls").json()
+    assert sum(call["path"] == f"/gorgias/tickets/{ticket_id}/messages" and
+               call["idempotency_key"] == f"human-{conversation_id}-{reply['client_message_id']}"
+               for call in calls) == 1
+    assert any(call["path"] == f"/gorgias/tickets/{ticket_id}/escalate" for call in calls)
+    assert not any(call["path"].startswith("/shopify/orders/") for call in calls)
     runtime.close()
 
 

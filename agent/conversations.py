@@ -14,6 +14,10 @@ class ConversationNotFound(LookupError):
     pass
 
 
+class ConversationConflict(RuntimeError):
+    pass
+
+
 class ConversationStore:
     def __init__(self, database_path: str) -> None:
         self.database_path = database_path
@@ -24,8 +28,14 @@ class ConversationStore:
                 customer_id INTEGER, email TEXT NOT NULL, order_id INTEGER,
                 ticket_id INTEGER NOT NULL, scenario_ticket_id INTEGER,
                 status TEXT NOT NULL, latest_run_json TEXT,
-                created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+                created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+                human_owner TEXT, human_owned_at TEXT
             )""")
+            conversation_columns = {row[1] for row in db.execute("PRAGMA table_info(conversations)")}
+            if "human_owner" not in conversation_columns:
+                db.execute("ALTER TABLE conversations ADD COLUMN human_owner TEXT")
+            if "human_owned_at" not in conversation_columns:
+                db.execute("ALTER TABLE conversations ADD COLUMN human_owned_at TEXT")
             db.execute("""CREATE TABLE IF NOT EXISTS conversation_messages (
                 message_id INTEGER PRIMARY KEY AUTOINCREMENT,
                 conversation_id TEXT NOT NULL REFERENCES conversations(conversation_id),
@@ -59,7 +69,10 @@ class ConversationStore:
         token = secrets.token_urlsafe(32)
         now = self._now()
         with self._connect() as db:
-            db.execute("INSERT INTO conversations VALUES (?, ?, ?, ?, ?, ?, ?, 'open', NULL, ?, ?)",
+            db.execute("""INSERT INTO conversations
+                (conversation_id, token_hash, customer_id, email, order_id, ticket_id,
+                 scenario_ticket_id, status, latest_run_json, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'open', NULL, ?, ?)""",
                        (conversation_id, self._hash(token), customer_id, email, order_id,
                         ticket_id, scenario_ticket_id, now, now))
         return self.get(conversation_id), token
@@ -72,7 +85,12 @@ class ConversationStore:
                 "email": row["email"], "order_id": row["order_id"], "ticket_id": row["ticket_id"],
                 "scenario_ticket_id": row["scenario_ticket_id"], "status": row["status"],
                 "latest_run": json.loads(row["latest_run_json"]) if row["latest_run_json"] else None,
-                "created_at": row["created_at"], "updated_at": row["updated_at"]}
+                "created_at": row["created_at"], "updated_at": row["updated_at"],
+                "human_owner": row["human_owner"] if "human_owner" in row.keys() else None,
+                "human_owned_at": row["human_owned_at"] if "human_owned_at" in row.keys() else None,
+                "last_message": row["last_message"] if "last_message" in row.keys() else None,
+                "latest_customer_message": row["latest_customer_message"]
+                if "latest_customer_message" in row.keys() else None}
 
     def get(self, conversation_id: str) -> dict[str, Any] | None:
         with self._connect() as db:
@@ -122,6 +140,18 @@ class ConversationStore:
                  "action": json.loads(row["action_json"]) if row["action_json"] else None,
                  "client_message_id": row["client_message_id"]} for row in rows]
 
+    def message_by_client_id(self, conversation_id: str, client_message_id: str) -> dict[str, Any] | None:
+        with self._connect() as db:
+            row = db.execute("""SELECT * FROM conversation_messages
+                WHERE conversation_id=? AND client_message_id=?""",
+                             (conversation_id, client_message_id)).fetchone()
+        if row is None:
+            return None
+        return {"id": row["message_id"], "role": row["role"], "body": row["body"],
+                "created_at": row["created_at"],
+                "action": json.loads(row["action_json"]) if row["action_json"] else None,
+                "client_message_id": row["client_message_id"]}
+
     def save_run(self, conversation_id: str, status: str, run: dict[str, Any], action: dict[str, Any] | None) -> None:
         now = self._now()
         with self._connect() as db:
@@ -136,8 +166,34 @@ class ConversationStore:
 
     def list_all(self) -> list[dict[str, Any]]:
         with self._connect() as db:
-            rows = db.execute("SELECT * FROM conversations ORDER BY updated_at DESC").fetchall()
+            rows = db.execute("""SELECT c.*,
+                (SELECT body FROM conversation_messages m
+                 WHERE m.conversation_id=c.conversation_id ORDER BY m.message_id DESC LIMIT 1) AS last_message,
+                (SELECT body FROM conversation_messages m
+                 WHERE m.conversation_id=c.conversation_id AND m.role='user'
+                 ORDER BY m.message_id DESC LIMIT 1) AS latest_customer_message
+                FROM conversations c ORDER BY c.updated_at DESC""").fetchall()
         return [self._decode(row) for row in rows if row is not None]
+
+    def take_over(self, conversation_id: str, operator_name: str) -> dict[str, Any]:
+        now = self._now()
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT * FROM conversations WHERE conversation_id=?", (conversation_id,)).fetchone()
+            if row is None:
+                raise ConversationNotFound(conversation_id)
+            if row["status"] == "human_owned":
+                if (row["human_owner"] or "").casefold() == operator_name.casefold():
+                    return self._decode(row)
+                raise ConversationConflict("Conversation is already owned by another operator.")
+            if row["status"] != "escalated":
+                raise ConversationConflict("Only escalated conversations can be taken over.")
+            db.execute("""UPDATE conversations SET status='human_owned', human_owner=?, human_owned_at=?,
+                updated_at=? WHERE conversation_id=? AND status='escalated'""",
+                       (operator_name, now, now, conversation_id))
+            updated = db.execute("SELECT * FROM conversations WHERE conversation_id=?",
+                                 (conversation_id,)).fetchone()
+        return self._decode(updated)
 
     def issue_customer_tokens(self, customer_id: int) -> dict[str, str]:
         """Issue fresh short-scope capabilities after email + order verification."""

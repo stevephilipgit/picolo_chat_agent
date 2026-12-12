@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.concurrency import run_in_threadpool
 
 from agent.approvals import ApprovalConflict, ApprovalNotFound
-from agent.conversations import ConversationNotFound, ConversationStore
+from agent.conversations import ConversationConflict, ConversationNotFound, ConversationStore
 from agent.graph import GraphRuntime
 from agent.llm import FakeLLM
 from agent.runs import RunStore
@@ -46,6 +46,12 @@ class ConversationCreate(BaseModel):
 
 
 class CustomerMessageRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    body: str = Field(min_length=1, max_length=2000)
+    client_message_id: str = Field(min_length=8, max_length=100)
+
+
+class OperatorMessageRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     body: str = Field(min_length=1, max_length=2000)
     client_message_id: str = Field(min_length=8, max_length=100)
@@ -319,6 +325,10 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
             raise HTTPException(404, "Conversation not found.") from None
         lock = await conversation_lock(conversation_id)
         async with lock:
+            try:
+                record = app.state.conversations.require_access(conversation_id, x_conversation_token)
+            except ConversationNotFound:
+                raise HTTPException(404, "Conversation not found.") from None
             existing_messages = app.state.conversations.messages(conversation_id)
             duplicate_index = next((i for i, item in enumerate(existing_messages)
                                     if item.get("client_message_id") == payload.client_message_id), None)
@@ -347,6 +357,12 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
                 latest_record = app.state.conversations.get(conversation_id)
                 return {"message": user_message, "assistant": assistant,
                         "conversation": public_conversation(latest_record)}
+            if record["status"] in {"escalated", "human_owned"}:
+                latest_record = app.state.conversations.get(conversation_id)
+                return {"message": user_message, "assistant": None,
+                        "conversation": public_conversation(latest_record),
+                        "handoff": {"status": record["status"],
+                                    "message": "Your message is in the support queue."}}
             ticket = await fetch_ticket(record["ticket_id"])
             if ticket is None:
                 raise HTTPException(502, "The support ticket could not be loaded.")
@@ -404,8 +420,63 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
         rows = app.state.conversations.list_all()
         return [{"id": item["conversation_id"], "email": item["email"], "customer_id": item["customer_id"],
                  "order_id": item["order_id"], "ticket_id": item["ticket_id"],
-                 "status": item["status"], "updated_at": item["updated_at"]}
+                 "status": item["status"], "updated_at": item["updated_at"],
+                 "last_message": item["last_message"],
+                 "latest_customer_message": item["latest_customer_message"],
+                 "human_owner": item["human_owner"],
+                 "human_owned_at": item["human_owned_at"]}
                 for item in rows]
+
+    @app.post("/operator/conversations/{conversation_id}/takeover")
+    async def take_over_conversation(conversation_id: str,
+                                     x_operator_name: str | None = Header(default=None)):
+        operator_name = (x_operator_name or "").strip()
+        if not operator_name or len(operator_name) > 100:
+            raise HTTPException(400, "A valid operator name is required.")
+        lock = await conversation_lock(conversation_id)
+        async with lock:
+            try:
+                record = app.state.conversations.take_over(conversation_id, operator_name)
+            except ConversationNotFound:
+                raise HTTPException(404, "Conversation not found.") from None
+            except ConversationConflict as error:
+                raise HTTPException(409, str(error)) from None
+        return {"conversation": {"id": record["conversation_id"], "status": record["status"],
+                                 "human_owner": record["human_owner"],
+                                 "human_owned_at": record["human_owned_at"]}}
+
+    @app.post("/operator/conversations/{conversation_id}/messages")
+    async def operator_reply(conversation_id: str, payload: OperatorMessageRequest,
+                             x_operator_name: str | None = Header(default=None)):
+        operator_name = (x_operator_name or "").strip()
+        if not operator_name or len(operator_name) > 100:
+            raise HTTPException(400, "A valid operator name is required.")
+        lock = await conversation_lock(conversation_id)
+        async with lock:
+            record = app.state.conversations.get(conversation_id)
+            if record is None:
+                raise HTTPException(404, "Conversation not found.")
+            prior = app.state.conversations.message_by_client_id(conversation_id, payload.client_message_id)
+            if prior is not None:
+                if prior["role"] != "operator" or prior["body"] != payload.body:
+                    raise HTTPException(409, "Message ID was already used for another message.")
+                return {"message": prior, "conversation": {"id": conversation_id,
+                        "status": record["status"], "human_owner": record["human_owner"]}}
+            if record["status"] != "human_owned":
+                raise HTTPException(409, "Take over the escalated conversation before replying.")
+            if (record["human_owner"] or "").casefold() != operator_name.casefold():
+                raise HTTPException(403, "This conversation is owned by another operator.")
+            await mock_json("POST", f"/gorgias/tickets/{record['ticket_id']}/messages",
+                            headers={"idempotency-key": f"human-{conversation_id}-{payload.client_message_id}"},
+                            json={"body": payload.body, "sender": operator_name})
+            message = app.state.conversations.append_message(
+                conversation_id, "operator", payload.body,
+                action={"status": "human_reply", "label": "Reply from support", "detail": operator_name},
+                client_message_id=payload.client_message_id,
+            )
+            updated = app.state.conversations.get(conversation_id)
+        return {"message": message, "conversation": {"id": conversation_id,
+                "status": updated["status"], "human_owner": updated["human_owner"]}}
 
     @app.get("/operator/conversations/{conversation_id}")
     async def operator_conversation(conversation_id: str):
@@ -420,7 +491,9 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
         order = await mock_json("GET", f"/shopify/orders/{record['order_id']}") if record.get("order_id") else None
         return {"conversation": {"id": conversation_id, "email": record["email"],
                                  "customer_id": record["customer_id"], "order_id": record["order_id"],
-                                 "status": record["status"], "latest_run": latest},
+                                 "status": record["status"], "latest_run": latest,
+                                 "human_owner": record["human_owner"],
+                                 "human_owned_at": record["human_owned_at"]},
                 "messages": app.state.conversations.messages(conversation_id), "ticket": ticket,
                 "order": order, "agent_state": agent_state.model_dump(mode="json") if agent_state else None,
                 "trace": [item.model_dump(mode="json") for item in trace]}

@@ -2,14 +2,17 @@
   'use strict';
   const $ = s => document.querySelector(s);
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined && text !== null) n.textContent = String(text); return n; };
-  const state = { selected: null, conversations: [], calls: [] };
-  for (const id of ['operatorToken', 'approvalToken', 'approverName']) {
+  const state = { selected: null, conversations: [], calls: [], polling: null, refreshing: false };
+  for (const id of ['operatorToken', 'operatorName', 'approvalToken', 'approverName']) {
     const saved = sessionStorage.getItem(`picolo_operator_${id}`); if (saved) $(`#${id}`).value = saved;
   }
   async function request(path, options = {}) {
     const headers = new Headers(options.headers || {});
+    if (options.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
     const operatorToken = $('#operatorToken').value.trim();
     if (operatorToken) headers.set('X-Operator-Token', operatorToken);
+    const operatorName = $('#operatorName').value.trim();
+    if (operatorName) headers.set('X-Operator-Name', operatorName);
     const approvalToken = $('#approvalToken').value;
     const approver = $('#approverName').value.trim();
     if (approvalToken) headers.set('X-Approval-Token', approvalToken);
@@ -25,15 +28,19 @@
   function statusPill(status) { const tag = el('span', `pill ${status || ''}`, status || 'open'); return tag; }
 
   async function connect() {
+    if (state.refreshing) return;
+    state.refreshing = true;
     clearError();
-    for (const id of ['operatorToken', 'approvalToken', 'approverName']) sessionStorage.setItem(`picolo_operator_${id}`, $(`#${id}`).value);
+    for (const id of ['operatorToken', 'operatorName', 'approvalToken', 'approverName']) sessionStorage.setItem(`picolo_operator_${id}`, $(`#${id}`).value);
     try {
       const [conversations, calls] = await Promise.all([request('/operator/conversations'), request('/operator/calls')]);
       state.conversations = conversations; state.calls = calls;
       $('#connectionStatus').textContent = 'Connected · mock systems';
-      renderInbox(); renderCalls(); await loadApprovals();
+      renderInbox(); renderEscalations(); renderCalls(); await loadApprovals();
       if (state.selected && conversations.some(item => item.id === state.selected)) await openConversation(state.selected);
+      if (!state.polling) state.polling = setInterval(() => { if (!document.hidden) connect(); }, 5000);
     } catch (error) { $('#connectionStatus').textContent = 'Connection failed'; showError(error.message); }
+    finally { state.refreshing = false; }
   }
 
   function renderInbox() {
@@ -47,6 +54,30 @@
     });
   }
 
+  function renderEscalations() {
+    const rows = $('#escalationRows'); rows.replaceChildren();
+    const handoffs = state.conversations.filter(item => ['escalated', 'human_owned'].includes(item.status));
+    const awaiting = handoffs.filter(item => item.status === 'escalated').length;
+    const owned = handoffs.length - awaiting;
+    $('#escalationCount').textContent = `${awaiting} awaiting review · ${owned} owned`;
+    if (!handoffs.length) {
+      const row = el('tr'); row.append(el('td', 'quiet', 'No escalations are waiting for human review.')); row.firstChild.colSpan = 5; rows.append(row); return;
+    }
+    handoffs.forEach(item => {
+      const row = el('tr', `escalation-row ${item.status}`); row.tabIndex = 0; row.setAttribute('role', 'button');
+      const ticket = el('td'); ticket.append(el('strong', '', `#${item.ticket_id}`));
+      const customer = el('td'); customer.append(el('span', '', item.email || 'Guest'), el('small', '', `Order #${item.order_id || '—'}`));
+      const latest = el('td', 'latest-message', item.latest_customer_message || item.last_message || 'No message');
+      const status = el('td'); status.append(statusPill(item.status));
+      if (item.human_owner) status.append(el('small', 'owner-label', `Owner: ${item.human_owner}`));
+      const updated = el('td', 'quiet', new Date(item.updated_at).toLocaleString());
+      row.append(ticket, customer, latest, status, updated);
+      row.addEventListener('click', () => openConversation(item.id));
+      row.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openConversation(item.id); } });
+      rows.append(row);
+    });
+  }
+
   async function openConversation(id) {
     clearError(); state.selected = id; renderInbox();
     try {
@@ -55,15 +86,30 @@
       $('#detailTitle').textContent = data.conversation.email || 'Guest conversation';
       $('#detailSub').textContent = `Order #${data.conversation.order_id || '—'} · Conversation ${data.conversation.id}`;
       const status = $('#detailStatus'); status.textContent = data.conversation.status; status.className = `pill ${data.conversation.status || ''}`;
+      renderHumanControls(data.conversation);
       renderMessages(data.messages); renderContext(data); renderTrace(data.trace || []); renderCalls();
     } catch (error) { showError(error.message); }
+  }
+
+  function renderHumanControls(conversation) {
+    const status = conversation.status;
+    const owner = conversation.human_owner || '';
+    const name = $('#operatorName').value.trim();
+    const canReply = status === 'human_owned' && owner && owner.toLocaleLowerCase() === name.toLocaleLowerCase();
+    $('#takeoverButton').classList.toggle('hidden', status !== 'escalated');
+    $('#humanReplyPanel').classList.toggle('hidden', status !== 'human_owned');
+    $('#humanOwnerLabel').textContent = owner ? `Owned by ${owner}` : 'Reply as support';
+    $('#humanReplyHint').textContent = canReply
+      ? 'You own this conversation. New customer messages will wait here for your response.'
+      : `This conversation is owned by ${owner || 'another operator'}. Enter the same operator name to reply.`;
+    $('#humanReplyForm').classList.toggle('hidden', !canReply);
   }
 
   function renderMessages(messages) {
     const box = $('#detailMessages'); box.replaceChildren();
     if (!messages.length) { box.append(el('p', 'quiet', 'No messages yet.')); return; }
     messages.forEach(message => {
-      const bubble = el('div', `message${message.role === 'user' ? ' user' : ''}`, message.body);
+      const bubble = el('div', `message${message.role === 'user' ? ' user' : message.role === 'operator' ? ' human' : ''}`, message.body);
       bubble.append(el('time', 'message-time', `${message.role} · ${new Date(message.created_at).toLocaleString()}`)); box.append(bubble);
       if (message.action) { const card = el('div', 'action'); card.append(el('strong', '', message.action.label), el('div', '', message.action.detail || '')); box.append(card); }
     });
@@ -72,6 +118,7 @@
   function renderContext(data) {
     const box = $('#customerContext'); box.replaceChildren();
     contextRow(box, 'Email', data.conversation.email);
+    if (data.conversation.human_owner) contextRow(box, 'Human owner', data.conversation.human_owner);
     contextRow(box, 'Customer ID', data.conversation.customer_id || 'Guest / not verified');
     contextRow(box, 'Order', data.order ? `#${data.order.id} · $${data.order.total_price}` : 'No verified order');
     if (data.order) {
@@ -145,5 +192,33 @@
     } catch (error) { list.append(el('p', 'quiet', error.message)); }
   }
 
+  async function takeOver() {
+    if (!state.selected) return;
+    const button = $('#takeoverButton'); button.disabled = true; clearError();
+    try {
+      await request(`/operator/conversations/${encodeURIComponent(state.selected)}/takeover`, { method: 'POST' });
+      await connect();
+    } catch (error) { showError(error.message); }
+    finally { button.disabled = false; }
+  }
+
+  async function sendHumanReply(event) {
+    event.preventDefault();
+    if (!state.selected) return;
+    const body = $('#humanReplyText').value.trim();
+    if (!body) return;
+    const button = $('#humanReplySend'); button.disabled = true; clearError();
+    try {
+      await request(`/operator/conversations/${encodeURIComponent(state.selected)}/messages`, {
+        method: 'POST', body: JSON.stringify({ body, client_message_id: crypto.randomUUID() }),
+      });
+      $('#humanReplyText').value = '';
+      await connect();
+    } catch (error) { showError(error.message); }
+    finally { button.disabled = false; }
+  }
+
   $('#connect').addEventListener('click', connect); $('#refresh').addEventListener('click', connect);
+  $('#takeoverButton').addEventListener('click', takeOver);
+  $('#humanReplyForm').addEventListener('submit', sendHumanReply);
 })();

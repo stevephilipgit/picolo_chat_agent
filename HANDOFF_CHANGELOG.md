@@ -63,3 +63,21 @@ not established by this handoff.
 
 Verification for this increment: `200 passed, 1 skipped, 3 warnings` with the
 `.venv_sprint` interpreter. No live-provider calls or Docker commands were run.
+
+## Human escalation handoff
+
+- Added a live-polling escalation table to `/operator` with ticket, customer,
+  latest customer message, status/owner, and updated time.
+- Added a durable `human_owned` state with atomic takeover and owner labeling.
+  While escalated or human-owned, new customer messages are persisted and
+  forwarded to mock Gorgias without another graph run.
+- Added owner-scoped operator replies. Replies go through the idempotent mock
+  Gorgias write path and appear in the customer transcript; duplicate request
+  IDs do not issue a second write.
+- The customer chat polls during escalation and human ownership so it displays
+  operator replies without a refresh. The operator queue refreshes every five
+  seconds.
+- Added a real-graph free-text API test covering customer verification, safe
+  escalation, queue preview, authorization, takeover, follow-up message
+  queuing, owner checks, human reply, transcript delivery, idempotency, and
+  absence of Shopify writes.

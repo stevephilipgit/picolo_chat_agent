@@ -3,7 +3,7 @@
   const $ = (s, root = document) => root.querySelector(s);
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = String(text); return n; };
   const state = { products: [], category: 'All', conversationId: localStorage.getItem('picolo_active_conversation'),
-    token: null, customer: null, pendingRetry: null, polling: null, selectedProduct: null };
+    token: null, customer: null, status: null, pendingRetry: null, polling: null, selectedProduct: null };
   const tokenKey = id => `picolo_conversation_token_${id}`;
   const toast = message => { const box = $('#toast'); box.textContent = message; box.classList.remove('hidden'); setTimeout(() => box.classList.add('hidden'), 2600); };
 
@@ -64,7 +64,7 @@
   function closeChat() { $('#chatPanel').classList.add('hidden'); $('#chatLauncher').setAttribute('aria-expanded', 'false'); $('#chatLauncher').focus(); }
 
   function saveConversation(record, token, customer) {
-    state.conversationId = record.id; state.token = token; state.customer = customer || null;
+    state.conversationId = record.id; state.token = token; state.customer = customer || null; state.status = record.status;
     localStorage.setItem('picolo_active_conversation', record.id);
     localStorage.setItem(tokenKey(record.id), token);
     if (customer) $('#accountLabel').textContent = customer.first_name || 'My account';
@@ -117,7 +117,7 @@
       const conversation = await api(`/conversations/${encodeURIComponent(state.conversationId)}`);
       $('#demoPrompts').classList.add('hidden'); $('#chatIdentity').classList.add('hidden');
       $('#transcript').classList.remove('hidden'); $('#chatForm').classList.remove('hidden');
-      renderTranscript(conversation.messages); beginPolling(conversation.status);
+      state.status = conversation.status; renderTranscript(conversation.messages); beginPolling(conversation.status);
       if (conversation.customer_id) {
         const workspace = await api(`/customers/${conversation.customer_id}/workspace?conversation_id=${encodeURIComponent(state.conversationId)}`);
         showOrderContext(workspace.orders.find(order => order.id === conversation.order_id));
@@ -133,13 +133,13 @@
     if (!state.conversationId || !state.token) return;
     try {
       const conversation = await api(`/conversations/${encodeURIComponent(state.conversationId)}`);
-      renderTranscript(conversation.messages); beginPolling(conversation.status);
+      state.status = conversation.status; renderTranscript(conversation.messages); beginPolling(conversation.status);
     } catch { /* retain the visible transcript while transiently offline */ }
   }
 
   function beginPolling(status) {
     if (state.polling) clearInterval(state.polling);
-    if (status === 'pending') state.polling = setInterval(refreshConversation, 4000);
+    if (['pending', 'escalated', 'human_owned'].includes(status)) state.polling = setInterval(refreshConversation, 4000);
   }
 
   async function startDemo(ticketId, text) {
@@ -161,7 +161,9 @@
     state.pendingRetry = { body, requestId };
     $('#chatError').classList.add('hidden'); $('#sendButton').disabled = true;
     $('#chatForm').classList.add('sending');
-    const temporary = el('div', 'typing', 'Picolo is checking your order…'); $('#transcript').append(temporary);
+    const progress = ['escalated', 'human_owned'].includes(state.status)
+      ? 'Sending your message to your support specialist...' : 'Picolo is checking your order...';
+    const temporary = el('div', 'typing', progress); $('#transcript').append(temporary);
     try {
       await api(`/conversations/${encodeURIComponent(state.conversationId)}/messages`, {
         method: 'POST', body: JSON.stringify({ body, client_message_id: requestId }),

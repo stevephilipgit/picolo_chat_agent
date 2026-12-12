@@ -67,7 +67,7 @@ the two-server scripts above.
 | Service | Endpoints |
 |---|---|
 | Agent customer API | GET `/catalog`; POST `/conversations`; GET `/conversations/{id}` and `/status`; POST `/conversations/{id}/messages`; GET `/customers/{id}/workspace` |
-| Agent operator API | GET `/operator/conversations`, `/operator/conversations/{id}`, `/operator/calls`; POST `/tickets/process`; GET `/tickets`, `/tickets/{id}/trace`, `/approvals`, `/evals/scorecard` |
+| Agent operator API | GET `/operator/conversations`, `/operator/conversations/{id}`, `/operator/calls`; POST `/operator/conversations/{id}/takeover` and `/messages`; POST `/tickets/process`; GET `/tickets`, `/tickets/{id}/trace`, `/approvals`, `/evals/scorecard` |
 | Agent UI | `/` storefront/chat; `/operator` support inbox; `/ui/` engineering workbench |
 | Shopify mock | GET `/shopify/products`, customers, orders, and fulfillments; idempotent POST refund, replacement, cancel, and address writes |
 | Carrier mock | GET `/carrier/tracking/{tracking_no}` |
@@ -117,7 +117,10 @@ write. Re-run the command to refresh these numbers.
    refetches and revalidates evidence. The customer transcript updates after
    the decision.
 4. Choose the identity-check story (5903). Confirm the order mismatch is
-   escalated and no Shopify write appears.
+   escalated and no Shopify write appears. In `/operator`, find the ticket in
+   the escalation queue, review the customer message and evidence, enter your
+   operator name, and take over. Reply from the same panel; the customer
+   transcript updates within its polling interval.
 5. In `/operator`, inspect the same conversations, transcript, evidence,
    decision, trace, approvals, and mock call log. Customer data stays in the
    customer workspace; internal details stay in the operator console.
@@ -257,6 +260,9 @@ ReadTools and WriteTools use the shared synchronous ApiClient in agent/tools/cli
 
 - `/` and `/shop` serve the customer storefront, catalogue, and chat.
 - `/operator` serves the customer conversation inbox and support operations.
+  Its escalation table refreshes every five seconds. Operators can take
+  ownership and reply; while human-owned, new customer messages stay in the
+  same transcript without another agent run.
 - `/ui/` serves the engineering workbench for direct ticket runs and graph
   diagnostics. It shares the agent API and `ui/` source tree with the other
   pages; it is not a second agent application.

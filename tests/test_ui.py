@@ -42,11 +42,27 @@ def test_customer_storefront_and_operator_console_use_safe_dom_and_real_routes()
             assert unsafe not in source
     for endpoint in ("/catalog", "/conversations", "/customers/"):
         assert endpoint in storefront
-    for endpoint in ("/operator/conversations", "/operator/calls", "/approvals/"):
+    for endpoint in ("/operator/conversations", "/operator/calls", "/approvals/",
+                     "/takeover", "/messages"):
         assert endpoint in operator
     for content in ("chatLauncher", "demoPrompts", "product-grid", "guestForm", "chatForm"):
         assert content in html
     assert (root / "operator.html").is_file()
+
+
+def test_operator_ui_has_live_escalation_queue_and_human_reply_controls():
+    root = ROOT / "ui"
+    html = (root / "operator.html").read_text(encoding="utf-8")
+    source = (root / "operator.js").read_text(encoding="utf-8")
+    assert "Escalation queue" in html
+    assert "id=\"escalationRows\"" in html
+    assert "Take over conversation" in html
+    assert "id=\"humanReplyForm\"" in html
+    assert "setInterval(() => { if (!document.hidden) connect(); }, 5000)" in source
+    assert "human_owned" in source and "last_message" in source
+    assert "X-Operator-Name" in source
+    for endpoint in ("/takeover", "/messages"):
+        assert endpoint in source
 
 
 def test_ui_pipeline_uses_architecture_order_and_combines_identity_checks():

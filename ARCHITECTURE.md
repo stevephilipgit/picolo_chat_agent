@@ -23,6 +23,11 @@ flowchart TD
 
     Guardrail -->|safe automatic action| Act[act through write tools]
     Guardrail -->|escalate| Escalate[escalate ticket with summary and recommendation]
+    Escalate --> HumanQueue[operator escalation queue polled every 5 seconds]
+    HumanQueue --> Takeover[operator takes conversation ownership]
+    Takeover --> HumanOwned[human_owned: queue customer messages]
+    HumanOwned --> HumanReply[operator writes reply in transcript]
+    HumanReply -->|idempotent mock Gorgias write| Mock
     Guardrail -->|approval required| Pause[pause graph and save checkpoint]
     Pause --> ApprovalAPI[approve or reject through Agent API]
     ApprovalAPI -->|approve| Revalidate[refetch evidence and rerun policy + guardrail]
@@ -68,6 +73,11 @@ pages served from the single `ui/` source tree by the agent API on port 8081:
 `/` for customers, `/operator` for conversation operations, and `/ui/` for
 direct ticket runs and graph diagnostics. They share one API process and one
 static frontend root; no frontend build or alternate app server exists.
+The operator page polls the conversation inbox every five seconds. Escalated
+conversations can be claimed as `human_owned`; further customer messages stay
+in the same transcript and do not restart the agent graph. The named owner can
+send an idempotent reply through mock Gorgias. The storefront polls the
+transcript while a conversation is pending, escalated, or human-owned.
 The storefront can read the seeded catalogue and create a conversation after
 verifying a demo scenario or an email/order pair. A random conversation
 capability is returned once and only its SHA-256 hash is stored. Messages,
