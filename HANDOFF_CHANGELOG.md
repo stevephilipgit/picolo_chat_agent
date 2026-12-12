@@ -30,6 +30,17 @@ process-local completion cache were not carried over.
   execution, plus approval credentials and visible run status.
 - Updated setup, architecture, README, and customer demo runbook.
 
+## Local presentation flow
+
+- Added a product bag and simulated checkout. The mock Shopify service creates
+  an idempotent synthetic order, and the storefront can open a verified Picolo
+  conversation for that exact order. No payment data is requested or processed.
+- The local launcher provides server-side demo operator and approver defaults;
+  loopback browser pages no longer expose credential entry fields.
+- Demo reset now clears all local conversations, run records, resolved
+  approvals, graph threads, mock commerce state, and the mock write log. It
+  refuses to reset while work or approvals are active.
+
 ## Scope and known limits
 
 All integrations remain local mock services. The API's shared token protects

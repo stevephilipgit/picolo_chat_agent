@@ -3,7 +3,8 @@
   const $ = (s, root = document) => root.querySelector(s);
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = String(text); return n; };
   const state = { products: [], category: 'All', conversationId: localStorage.getItem('picolo_active_conversation'),
-    token: null, customer: null, status: null, pendingRetry: null, polling: null, selectedProduct: null };
+    token: null, customer: null, status: null, pendingRetry: null, polling: null, selectedProduct: null,
+    cart: [], checkoutRequestId: null, placedOrder: null };
   const tokenKey = id => `picolo_conversation_token_${id}`;
   const toast = message => { const box = $('#toast'); box.textContent = message; box.classList.remove('hidden'); setTimeout(() => box.classList.add('hidden'), 2600); };
 
@@ -19,6 +20,52 @@
   }
 
   function money(cents) { return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format((cents || 0) / 100); }
+
+  function renderCart() {
+    $('#bagCount').textContent = String(state.cart.reduce((sum, item) => sum + item.quantity, 0));
+    const contents = $('#cartContents'); contents.replaceChildren();
+    $('#checkoutError').textContent = '';
+    if (!state.cart.length) {
+      contents.append(el('p', 'quiet', state.placedOrder ? 'Your bag is empty.' : 'Your bag is empty. Add a product to get started.'));
+      $('#checkoutForm').classList.add('hidden');
+      return;
+    }
+    state.placedOrder = null; $('#checkoutResult').classList.add('hidden'); $('#checkoutForm').classList.remove('hidden');
+    let total = 0;
+    state.cart.forEach(item => {
+      total += item.product.price_cents * item.quantity;
+      const row = el('article', 'cart-item');
+      const image = el('img'); image.src = item.product.image; image.alt = '';
+      const detail = el('div', 'cart-item-detail'); detail.append(el('strong', '', item.product.name),
+        el('span', 'quiet', `${money(item.product.price_cents)} each`));
+      const controls = el('div', 'cart-controls');
+      const minus = el('button', 'quantity-button', '−'); minus.type = 'button';
+      minus.setAttribute('aria-label', `Remove one ${item.product.name}`);
+      minus.addEventListener('click', () => changeQuantity(item.product.id, -1));
+      const quantity = el('span', '', String(item.quantity));
+      const plus = el('button', 'quantity-button', '+'); plus.type = 'button';
+      plus.setAttribute('aria-label', `Add one ${item.product.name}`);
+      plus.addEventListener('click', () => changeQuantity(item.product.id, 1));
+      controls.append(minus, quantity, plus); row.append(image, detail, controls); contents.append(row);
+    });
+    contents.append(el('div', 'cart-total', `Total · ${money(total)}`));
+  }
+
+  function changeQuantity(productId, delta) {
+    const item = state.cart.find(entry => entry.product.id === productId);
+    if (!item) return;
+    item.quantity = Math.min(5, item.quantity + delta);
+    if (item.quantity <= 0) state.cart = state.cart.filter(entry => entry !== item);
+    renderCart();
+  }
+
+  function addToCart(product) {
+    const existing = state.cart.find(item => item.product.id === product.id);
+    if (existing) existing.quantity = Math.min(5, existing.quantity + 1);
+    else state.cart.push({ product, quantity: 1 });
+    state.placedOrder = null; renderCart();
+    toast(`${product.name} added to your bag.`);
+  }
 
   async function loadCatalog() {
     const target = $('#catalog');
@@ -43,7 +90,9 @@
         const meta = el('div', 'product-meta'); const name = el('div');
         name.append(el('p', 'product-name', product.name), el('p', 'product-category', product.category));
         meta.append(name, el('span', 'product-price', money(product.price_cents)));
-        card.append(imageBox, meta, el('p', 'product-colour', `Colour · ${product.color}`)); target.append(card);
+        const add = el('button', 'button outline add-to-bag', 'Add to bag'); add.type = 'button';
+        add.addEventListener('click', () => addToCart(product));
+        card.append(imageBox, meta, el('p', 'product-colour', `Colour · ${product.color}`), add); target.append(card);
       });
     } catch (error) { target.replaceChildren(el('p', 'quiet', `The collection could not load. ${error.message}`)); }
   }
@@ -54,6 +103,37 @@
     $('#detailName').textContent = product.name; $('#detailCategory').textContent = product.category.toUpperCase();
     $('#detailPrice').textContent = money(product.price_cents); $('#detailDescription').textContent = product.description;
     $('#productDialog').classList.remove('hidden'); $('#askProduct').focus();
+  }
+
+  async function placeOrder(event) {
+    event.preventDefault();
+    if (!state.cart.length) return;
+    const form = new FormData(event.currentTarget);
+    const button = $('#placeOrder'); button.disabled = true; $('#checkoutError').textContent = '';
+    state.checkoutRequestId ||= crypto.randomUUID();
+    try {
+      const result = await api('/checkout', { method: 'POST', headers: { 'Idempotency-Key': state.checkoutRequestId },
+        body: JSON.stringify({ customer_name: String(form.get('customer_name')).trim(),
+          email: String(form.get('email')).trim(),
+          items: state.cart.map(item => ({ product_id: item.product.id, quantity: item.quantity })) }) }, null);
+      state.placedOrder = result.order; state.cart = []; state.checkoutRequestId = null; renderCart();
+      $('#checkoutForm').classList.add('hidden'); $('#checkoutResult').classList.remove('hidden');
+      $('#placedOrderTitle').textContent = `Demo order #${result.order.id} placed`;
+      $('#placedOrderDetail').textContent = `${money(result.order.total_price_cents)} · payment simulated · ${result.order.line_items.map(item => `${item.name} × ${item.quantity}`).join(', ')}`;
+      $('#bagCount').textContent = '0';
+    } catch (error) { $('#checkoutError').textContent = error.message; }
+    finally { button.disabled = false; }
+  }
+
+  async function askAboutPlacedOrder() {
+    if (!state.placedOrder) return;
+    const order = state.placedOrder;
+    try {
+      await createConversation({ email: order.email, order_id: order.id });
+      $('#cartPanel').classList.add('hidden'); openChat();
+      $('#chatInput').placeholder = `Ask Picolo about order #${order.id}`;
+      $('#chatInput').focus();
+    } catch (error) { $('#checkoutError').textContent = error.message; }
   }
 
   function openChat() {
@@ -210,6 +290,13 @@
   }
 
   $('#chatLauncher').addEventListener('click', openChat);
+  $('#bagButton').addEventListener('click', () => { renderCart(); $('#cartPanel').classList.remove('hidden'); });
+  $('#checkoutForm').addEventListener('submit', placeOrder);
+  $('#askAboutOrder').addEventListener('click', askAboutPlacedOrder);
+  $('#addDetailToBag').addEventListener('click', () => {
+    if (state.selectedProduct) addToCart(state.selectedProduct);
+    $('#productDialog').classList.add('hidden');
+  });
   $('#supportButton').addEventListener('click', openChat); $('#storyChat').addEventListener('click', openChat);
   $('#chatClose').addEventListener('click', closeChat);
   $('#chatOrders').addEventListener('click', () => { $('#accountPanel').classList.remove('hidden'); loadWorkspace(); });
@@ -233,6 +320,7 @@
   $('#askProduct').addEventListener('click', () => { const name = state.selectedProduct?.name || 'that product'; $('#productDialog').classList.add('hidden'); openChat(); $('#chatInput').value = `Could you tell me more about ${name}?`; $('#chatInput').focus(); });
   document.querySelectorAll('[data-close="product"]').forEach(button => button.addEventListener('click', () => $('#productDialog').classList.add('hidden')));
   document.querySelectorAll('[data-close="account"]').forEach(button => button.addEventListener('click', () => $('#accountPanel').classList.add('hidden')));
+  document.querySelectorAll('[data-close="cart"]').forEach(button => button.addEventListener('click', () => $('#cartPanel').classList.add('hidden')));
   $('#productDialog').addEventListener('click', event => { if (event.target === $('#productDialog')) $('#productDialog').classList.add('hidden'); });
 
   loadCatalog(); restoreConversation().then(restored => { if (restored) openChat(); else $('#chatIdentity').classList.remove('hidden'); });

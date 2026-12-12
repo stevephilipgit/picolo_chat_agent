@@ -303,8 +303,13 @@ def test_demo_reset_makes_all_three_scenarios_repeatable(tmp_path, live_mock, mo
     assert "/shopify/orders/1100/refunds" in paths
     assert "/gorgias/tickets/5903/escalate" in paths
     assert "/shopify/orders/1099/cancel" not in paths
+    fresh_conversation = client.post("/conversations", json={"email": "customer2@example.com", "order_id": 1100})
+    assert fresh_conversation.status_code == 200
+    stale_id = fresh_conversation.json()["conversation"]["id"]
+    stale_token = fresh_conversation.json()["access_token"]
     assert client.post("/demo/reset").status_code == 200
     assert client.get("/tickets/5902/run").status_code == 404
+    assert client.get(f"/conversations/{stale_id}", headers={"X-Conversation-Token": stale_token}).status_code == 404
     assert httpx.get(f"{live_mock}/_calls").json() == []
     rerun = client.post("/tickets/process", json={"id": 5902})
     assert rerun.status_code == 200, rerun.text
@@ -331,6 +336,20 @@ def test_internal_operator_apis_are_not_customer_routes(tmp_path):
     assert client.get("/tickets").status_code == 401
     assert client.get("/mock/calls").status_code == 401
     assert client.post("/tickets/process", json={"id": 5902}).status_code == 401
+
+
+def test_loopback_demo_ui_uses_server_side_operator_and_approval_identity(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPERATOR_TOKEN", "local-operator")
+    monkeypatch.setenv("APPROVAL_TOKEN", "local-approval")
+    monkeypatch.setenv("OPERATOR_NAME", "Demo Support")
+    monkeypatch.setenv("APPROVER_NAME", "Demo Approver")
+    app = create_app(RuntimeStub(tmp_path / "loopback-operator.db"))
+    client = TestClient(app, client=("127.0.0.1", 8080))
+    session = client.get("/operator/session")
+    assert session.status_code == 200
+    assert session.json() == {"operator_name": "Demo Support", "approver_name": "Demo Approver"}
+    assert client.get("/approvals").status_code == 200
+    assert client.get("/operator/conversations").status_code == 200
 
 
 def test_customer_conversation_refund_is_private_persistent_and_idempotent(tmp_path, live_mock, monkeypatch):
@@ -413,6 +432,42 @@ def test_customer_conversation_approval_updates_the_same_transcript(tmp_path, li
     assert "completed" in customer_view["messages"][-1]["body"].lower()
     after = httpx.get(f"{live_mock}/_calls").json()
     assert any(call["path"] == "/shopify/orders/1099/cancel" for call in after)
+    runtime.close()
+
+
+def test_demo_checkout_to_customer_chat_runs_graph_and_records_only_expected_mock_writes(
+        tmp_path, live_mock, monkeypatch):
+    monkeypatch.setenv("LLM_MODE", "demo")
+    httpx.post(f"{live_mock}/_reset").raise_for_status()
+    httpx.post(f"{live_mock}/_calls/reset").raise_for_status()
+    runtime = GraphRuntime(str(tmp_path / "checkout-chat.db"), llm=FakeLLM(), api_base_url=live_mock)
+    app = create_app(runtime)
+    app.state.mock_url = live_mock
+    client = TestClient(app)
+    checkout = client.post("/checkout", headers={"Idempotency-Key": "checkout-chat-turn-0001"}, json={
+        "customer_name": "Demo Buyer", "email": "demo-buyer@example.com",
+        "items": [{"product_id": 2, "quantity": 1}],
+    })
+    assert checkout.status_code == 200, checkout.text
+    order = checkout.json()["order"]
+    assert order["payment_status"] == "simulated"
+    conversation = client.post("/conversations", json={"email": order["email"], "order_id": order["id"]})
+    assert conversation.status_code == 200, conversation.text
+    cid, token = conversation.json()["conversation"]["id"], conversation.json()["access_token"]
+    response = client.post(f"/conversations/{cid}/messages", headers={"X-Conversation-Token": token}, json={
+        "body": "I just placed this order. When will it ship?", "client_message_id": "checkout-chat-msg-001",
+    })
+    assert response.status_code == 200, response.text
+    assert response.json()["conversation"]["status"] == "escalated"
+    assert response.json()["assistant"]["action"]["status"] == "escalated"
+    calls = httpx.get(f"{live_mock}/_calls").json()
+    paths = [call["path"] for call in calls]
+    assert "/shopify/orders" in paths
+    assert "/gorgias/tickets" in paths
+    assert any(path.startswith("/gorgias/tickets/") and path.endswith("/customer-messages")
+               for path in paths)
+    assert any(path.endswith("/escalate") for path in paths)
+    assert not any("/refunds" in path or "/cancel" in path for path in paths)
     runtime.close()
 
 

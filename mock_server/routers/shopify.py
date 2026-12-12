@@ -1,9 +1,95 @@
 import json
+import re
+from datetime import datetime, timezone
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from fastapi import APIRouter, Header, HTTPException
 
 from mock_server import db as store
 
 router = APIRouter(prefix="/shopify", tags=["Shopify mock"])
+
+
+class CheckoutItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    product_id: int = Field(gt=0)
+    quantity: int = Field(ge=1, le=5)
+
+
+class CheckoutPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    customer_name: str = Field(min_length=1, max_length=100)
+    email: str = Field(min_length=3, max_length=254)
+    items: list[CheckoutItem] = Field(min_length=1, max_length=10)
+
+    @field_validator("email")
+    @classmethod
+    def valid_email(cls, value: str) -> str:
+        normalized = value.strip().casefold()
+        if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", normalized):
+            raise ValueError("Enter a valid email address.")
+        return normalized
+
+    @field_validator("customer_name")
+    @classmethod
+    def normalize_name(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("Enter your name.")
+        return normalized
+
+
+@router.post("/orders")
+def create_demo_order(payload: CheckoutPayload, idempotency_key: str = Header(alias="idempotency-key")):
+    if not 8 <= len(idempotency_key) <= 128:
+        raise HTTPException(400, "A valid checkout request ID is required.")
+    key = f"checkout:{idempotency_key}"
+    with store.connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        prior = db.execute("SELECT response FROM idempotency WHERE key=?", (key,)).fetchone()
+        if prior:
+            return json.loads(prior["response"])
+        products = {int(row["id"]): json.loads(row["data"])
+                    for row in db.execute("SELECT id, data FROM products").fetchall()}
+        items = []
+        for requested in payload.items:
+            product = products.get(requested.product_id)
+            if product is None:
+                raise HTTPException(404, "A selected product is no longer available.")
+            items.append({"product_id": product["id"], "name": product["name"],
+                          "quantity": requested.quantity, "price_cents": product["price_cents"],
+                          "image": product["image"]})
+        total = sum(item["quantity"] * item["price_cents"] for item in items)
+        if total > 200_000:
+            raise HTTPException(400, "Demo orders are limited to $2,000.")
+
+        customer_row = next((row for row in db.execute("SELECT id, data FROM customers").fetchall()
+                             if json.loads(row["data"])["email"].casefold() == payload.email), None)
+        if customer_row:
+            customer_id = int(customer_row["id"])
+            customer = json.loads(customer_row["data"])
+        else:
+            customer_id = int(db.execute("SELECT COALESCE(MAX(id), 0) + 1 FROM customers").fetchone()[0])
+            parts = payload.customer_name.split(maxsplit=1)
+            customer = {"id": customer_id, "email": payload.email,
+                        "first_name": parts[0], "last_name": parts[1] if len(parts) > 1 else ""}
+            db.execute("INSERT INTO customers(id, data) VALUES (?, ?)",
+                       (customer_id, json.dumps(customer)))
+        order_id = int(db.execute("SELECT COALESCE(MAX(id), 1000) + 1 FROM orders").fetchone()[0])
+        created_at = datetime.now(timezone.utc).isoformat()
+        order = {"id": order_id, "customer_id": customer_id, "email": payload.email,
+                 "created_at": created_at, "total_price_cents": total, "currency": "USD",
+                 "financial_status": "paid", "payment_status": "simulated",
+                 "fulfillment_status": "unfulfilled", "tracking_number": f"DEMO{order_id}",
+                 "tracking_status": "processing", "line_items": items}
+        db.execute("INSERT INTO orders(id, customer_id, data) VALUES (?, ?, ?)",
+                   (order_id, customer_id, json.dumps(order)))
+        db.execute("INSERT INTO tracking(tracking_number, data) VALUES (?, ?)",
+                   (order["tracking_number"], json.dumps({"tracking_number": order["tracking_number"],
+                    "status": "processing", "events": [{"status": "order_placed",
+                    "message": "Your demo order was placed.", "timestamp": created_at}]})))
+        result = {"customer": customer, "order": order, "payment": "simulated; no payment was collected"}
+        db.execute("INSERT INTO idempotency(key, response) VALUES (?, ?)", (key, json.dumps(result)))
+        return result
 
 
 @router.get("/customers")

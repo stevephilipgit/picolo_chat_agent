@@ -57,6 +57,19 @@ class OperatorMessageRequest(BaseModel):
     client_message_id: str = Field(min_length=8, max_length=100)
 
 
+class CheckoutItemRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    product_id: int = Field(gt=0)
+    quantity: int = Field(ge=1, le=5)
+
+
+class CheckoutRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    customer_name: str = Field(min_length=1, max_length=100)
+    email: str = Field(min_length=3, max_length=254)
+    items: list[CheckoutItemRequest] = Field(min_length=1, max_length=10)
+
+
 def _demo_llm(ticket_id: int, reply_override: str | None = None) -> FakeLLM:
     from evals.fake_scripts import SAFE_REPLY
     intents = {5901: ["cancel"], 5902: ["refund"], 5903: ["refund"]}[ticket_id]
@@ -143,6 +156,22 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
     @app.middleware("http")
     async def body_limit(request: Request, call_next):
         path = request.url.path
+        peer = request.client.host if request.client else ""
+        local_browser = peer in {"127.0.0.1", "::1", "localhost"}
+        if local_browser:
+            local_headers = {
+                "x-operator-token": os.getenv("OPERATOR_TOKEN", ""),
+                "x-operator-name": os.getenv("OPERATOR_NAME", "Demo Support"),
+                "x-approval-token": os.getenv("APPROVAL_TOKEN", ""),
+                "x-approver": os.getenv("APPROVER_NAME", "Demo Approver"),
+            }
+            headers = list(request.scope["headers"])
+            present = {key.lower() for key, _ in headers}
+            for key, value in local_headers.items():
+                encoded_key = key.encode("ascii")
+                if key.encode("ascii") not in present and value:
+                    headers.append((encoded_key, value.encode("utf-8")))
+            request.scope["headers"] = headers
         operator_only = (
             path in {"/tickets/process", "/tickets", "/mock/calls", "/approvals", "/evals/scorecard", "/demo/reset"}
             or path.startswith("/tickets/")
@@ -253,6 +282,15 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
     @app.get("/catalog")
     async def catalog():
         return await mock_json("GET", "/shopify/products")
+
+    @app.post("/checkout")
+    async def checkout(payload: CheckoutRequest,
+                       idempotency_key: str | None = Header(default=None, alias="Idempotency-Key")):
+        if not idempotency_key or not 8 <= len(idempotency_key) <= 128:
+            raise HTTPException(400, "A valid checkout request ID is required.")
+        result = await mock_json("POST", "/shopify/orders", headers={"idempotency-key": idempotency_key},
+                                 json=payload.model_dump(mode="json"))
+        return result
 
     @app.post("/conversations")
     async def create_conversation(payload: ConversationCreate):
@@ -426,6 +464,11 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
                  "human_owner": item["human_owner"],
                  "human_owned_at": item["human_owned_at"]}
                 for item in rows]
+
+    @app.get("/operator/session")
+    def operator_session():
+        return {"operator_name": os.getenv("OPERATOR_NAME", "Demo Support"),
+                "approver_name": os.getenv("APPROVER_NAME", "Demo Approver")}
 
     @app.post("/operator/conversations/{conversation_id}/takeover")
     async def take_over_conversation(conversation_id: str,
@@ -690,23 +733,22 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
         require_approval(x_approval_token, x_approver)
         if current_mode() != "demo":
             raise HTTPException(400, "Demo reset is available only in demo mode.")
-        for lock in [await ticket_lock(ticket_id) for ticket_id in DEMO_IDS]:
-            if lock.locked():
-                raise HTTPException(409, "Cannot reset while a demo ticket is running.")
+        if any(lock.locked() for lock in app.state.locks.values()) or app.state.run_store.running_ticket_ids():
+            raise HTTPException(409, "Cannot reset while a ticket run is active.")
         if any(lock.locked() for lock in app.state.conversation_locks.values()):
             raise HTTPException(409, "Cannot reset while a customer conversation is being processed.")
-        if any(item.ticket_id in DEMO_IDS for item in app.state.runtime.approval_store.list_pending()):
-            raise HTTPException(409, "Resolve pending demo approvals before resetting the sandbox.")
+        if app.state.runtime.approval_store.list_pending():
+            raise HTTPException(409, "Resolve pending approvals before resetting the sandbox.")
         try:
             async with httpx.AsyncClient(timeout=10) as client:
                 response = await client.post(f"{app.state.mock_url}/_reset")
                 response.raise_for_status()
-            conversation_threads = app.state.conversations.demo_thread_ids(list(DEMO_IDS))
+            conversation_threads = app.state.conversations.all_thread_ids()
             app.state.runtime.reset_threads([*DEMO_IDS, *conversation_threads])
-            app.state.runtime.approval_store.reset_tickets(list(DEMO_IDS))
-            app.state.run_store.reset(list(DEMO_IDS))
-            app.state.conversations.reset_demo(list(DEMO_IDS))
-            return {"status": "reset", "ticket_ids": list(DEMO_IDS)}
+            app.state.runtime.approval_store.reset_all()
+            app.state.run_store.reset_all()
+            app.state.conversations.reset_all()
+            return {"status": "reset", "ticket_ids": list(DEMO_IDS), "conversations_cleared": True}
         except httpx.HTTPError:
             raise HTTPException(502, "Mock sandbox reset failed.") from None
 

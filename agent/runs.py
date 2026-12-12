@@ -84,3 +84,12 @@ class RunStore:
         marks = ",".join("?" for _ in ticket_ids)
         with self._connect() as db:
             db.execute(f"DELETE FROM ticket_runs WHERE ticket_id IN ({marks})", ticket_ids)
+
+    def running_ticket_ids(self) -> list[int]:
+        with self._connect() as db:
+            return [int(row[0]) for row in db.execute(
+                "SELECT ticket_id FROM ticket_runs WHERE status='running'").fetchall()]
+
+    def reset_all(self) -> None:
+        with self._connect() as db:
+            db.execute("DELETE FROM ticket_runs")

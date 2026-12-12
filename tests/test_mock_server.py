@@ -41,6 +41,24 @@ def test_product_catalog_and_seeded_order_line_items(client):
     assert order["line_items"][0]["product_id"] in {item["id"] for item in catalog}
 
 
+def test_demo_checkout_creates_order_from_catalog_and_is_idempotent(client):
+    payload = {"customer_name": "Demo Customer", "email": "demo-checkout@example.com",
+               "items": [{"product_id": 2, "quantity": 2}]}
+    headers = {"idempotency-key": "checkout-demo-0001"}
+    first = client.post("/shopify/orders", json=payload, headers=headers)
+    again = client.post("/shopify/orders", json=payload, headers=headers)
+    assert first.status_code == again.status_code == 200
+    assert first.json() == again.json()
+    order = first.json()["order"]
+    assert order["total_price_cents"] == 4800
+    assert order["line_items"][0]["name"] == "Everyday Ceramic Mug"
+    assert order["payment_status"] == "simulated"
+    assert client.get(f"/shopify/orders/{order['id']}").json()["email"] == "demo-checkout@example.com"
+    calls = client.get("/_calls").json()
+    assert sum(call["path"] == "/shopify/orders" and
+               call["idempotency_key"] == "checkout-demo-0001" for call in calls) == 2
+
+
 def test_mock_write_log_records_every_business_write_and_can_reset(client):
     client.post("/_calls/reset")
     client.post("/shopify/orders/1001/refunds", headers={"idempotency-key": "refund-log"})

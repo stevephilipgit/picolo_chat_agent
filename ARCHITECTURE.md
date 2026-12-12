@@ -8,9 +8,11 @@ flowchart TD
     Browser --> OperatorUI[Protected support console at /operator]
     Browser --> Workbench[Engineering workbench at /ui]
     Storefront -->|catalog, conversation, workspace APIs| AgentAPI[Agent FastAPI :8081]
+    Storefront -->|mock checkout with idempotency key| AgentAPI
     OperatorUI -->|operator-token protected inbox, trace, approvals| AgentAPI
     AgentAPI -->|bounded request in threadpool| Runtime[GraphRuntime]
     AgentAPI --> CustomerStore[(agent_data/agent.db conversations + messages)]
+    AgentAPI -->|create synthetic order| Mock
 
     Runtime --> Ingest[ingest: normalize and validate ticket]
     Ingest --> Classify[classify: LLM intent and order]
@@ -71,15 +73,18 @@ flowchart TD
 The storefront, support console, and engineering workbench are route-specific
 pages served from the single `ui/` source tree by the agent API on port 8081:
 `/` for customers, `/operator` for conversation operations, and `/ui/` for
-direct ticket runs and graph diagnostics. They share one API process and one
-static frontend root; no frontend build or alternate app server exists.
+direct ticket runs and graph diagnostics. Shared page navigation connects all
+three modules inside one local application and API process.
 The operator page polls the conversation inbox every five seconds. Escalated
 conversations can be claimed as `human_owned`; further customer messages stay
 in the same transcript and do not restart the agent graph. The named owner can
 send an idempotent reply through mock Gorgias. The storefront polls the
 transcript while a conversation is pending, escalated, or human-owned.
 The storefront can read the seeded catalogue and create a conversation after
-verifying a demo scenario or an email/order pair. A random conversation
+verifying a demo scenario or an email/order pair. Its cart can create a
+synthetic mock order using catalog prices and an idempotency key; payment is
+simulated and no card data is collected. The post-checkout support link starts
+a verified conversation for that new order. A random conversation
 capability is returned once and only its SHA-256 hash is stored. Messages,
 conversation status, linked mock ticket, and latest safe action summary are
 durable in the agent's SQLite database. Customer routes return only their

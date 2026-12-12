@@ -16,16 +16,18 @@ def test_ui_is_connected_to_real_run_approval_and_scorecard_routes():
     source = (ROOT / "ui" / "app.js").read_text(encoding="utf-8")
     for endpoint in ("/tickets", "/tickets/process", "/approvals", "/evals/scorecard", "/mock/calls"):
         assert endpoint in source
-    for endpoint in ("/demo/reset", "X-Approval-Token", "X-Approver"):
+    for endpoint in ("/demo/reset",):
         assert endpoint in source
+    assert "operatorToken" not in source
+    assert "approvalToken" not in source
 
 
 def test_ui_has_distinct_truthful_run_states_and_safety_panels():
     html = (ROOT / "ui" / "index.html").read_text(encoding="utf-8")
     source = (ROOT / "ui" / "app.js").read_text(encoding="utf-8")
-    for label in ("APPROVER NAME", "APPROVAL TOKEN", "OPERATOR ACCESS TOKEN", "Evidence", "Guardrail",
-                  "Decision and reply", "Action and mock call log"):
+    for label in ("Evidence", "Guardrail", "Decision and reply", "Action and mock call log"):
         assert label in html
+    assert "operatorToken" not in html and "approvalToken" not in html
     for field in ("state.run_status", "state.identity?.verified", "state.evidence?.policy_chunks",
                   "state.approval?.status", "state.action_result?.api_response"):
         assert field in source
@@ -58,11 +60,30 @@ def test_operator_ui_has_live_escalation_queue_and_human_reply_controls():
     assert "id=\"escalationRows\"" in html
     assert "Take over conversation" in html
     assert "id=\"humanReplyForm\"" in html
+    assert "id=\"operatorToken\"" not in html
+    assert "id=\"approvalToken\"" not in html
     assert "setInterval(() => { if (!document.hidden) connect(); }, 5000)" in source
     assert "human_owned" in source and "last_message" in source
-    assert "X-Operator-Name" in source
+    assert "'/operator/session'" in source
     for endpoint in ("/takeover", "/messages"):
         assert endpoint in source
+
+
+def test_storefront_supports_demo_cart_checkout_and_order_chat():
+    html = (ROOT / "ui" / "storefront.html").read_text(encoding="utf-8")
+    source = (ROOT / "ui" / "storefront.js").read_text(encoding="utf-8")
+    assert 'id="bagButton"' in html and 'id="checkoutForm"' in html
+    assert 'id="askAboutOrder"' in html
+    assert "'/checkout'" in source
+    assert "createConversation({ email: order.email, order_id: order.id })" in source
+
+
+def test_product_modules_share_one_cross_page_navigation():
+    storefront = (ROOT / "ui" / "storefront.html").read_text(encoding="utf-8")
+    operator = (ROOT / "ui" / "operator.html").read_text(encoding="utf-8")
+    workbench = (ROOT / "ui" / "index.html").read_text(encoding="utf-8")
+    for page in (storefront, operator, workbench):
+        assert 'href="/"' in page and 'href="/operator"' in page and 'href="/ui/"' in page
 
 
 def test_ui_pipeline_uses_architecture_order_and_combines_identity_checks():

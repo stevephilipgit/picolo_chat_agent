@@ -2,21 +2,10 @@
   'use strict';
   const $ = s => document.querySelector(s);
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined && text !== null) n.textContent = String(text); return n; };
-  const state = { selected: null, conversations: [], calls: [], polling: null, refreshing: false };
-  for (const id of ['operatorToken', 'operatorName', 'approvalToken', 'approverName']) {
-    const saved = sessionStorage.getItem(`picolo_operator_${id}`); if (saved) $(`#${id}`).value = saved;
-  }
+  const state = { selected: null, conversations: [], calls: [], polling: null, refreshing: false, operatorName: '' };
   async function request(path, options = {}) {
     const headers = new Headers(options.headers || {});
     if (options.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
-    const operatorToken = $('#operatorToken').value.trim();
-    if (operatorToken) headers.set('X-Operator-Token', operatorToken);
-    const operatorName = $('#operatorName').value.trim();
-    if (operatorName) headers.set('X-Operator-Name', operatorName);
-    const approvalToken = $('#approvalToken').value;
-    const approver = $('#approverName').value.trim();
-    if (approvalToken) headers.set('X-Approval-Token', approvalToken);
-    if (approver) headers.set('X-Approver', approver);
     const response = await fetch(path, { ...options, headers });
     let data = {}; try { data = await response.json(); } catch { /* no body */ }
     if (!response.ok) throw new Error(data.detail || `Request failed (${response.status})`);
@@ -31,9 +20,12 @@
     if (state.refreshing) return;
     state.refreshing = true;
     clearError();
-    for (const id of ['operatorToken', 'operatorName', 'approvalToken', 'approverName']) sessionStorage.setItem(`picolo_operator_${id}`, $(`#${id}`).value);
     try {
-      const [conversations, calls] = await Promise.all([request('/operator/conversations'), request('/operator/calls')]);
+      const [session, conversations, calls] = await Promise.all([
+        request('/operator/session'), request('/operator/conversations'), request('/operator/calls'),
+      ]);
+      state.operatorName = session.operator_name;
+      $('#operatorIdentity').textContent = `Local operator: ${session.operator_name} · approver: ${session.approver_name}`;
       state.conversations = conversations; state.calls = calls;
       $('#connectionStatus').textContent = 'Connected · mock systems';
       renderInbox(); renderEscalations(); renderCalls(); await loadApprovals();
@@ -94,7 +86,7 @@
   function renderHumanControls(conversation) {
     const status = conversation.status;
     const owner = conversation.human_owner || '';
-    const name = $('#operatorName').value.trim();
+    const name = state.operatorName;
     const canReply = status === 'human_owned' && owner && owner.toLocaleLowerCase() === name.toLocaleLowerCase();
     $('#takeoverButton').classList.toggle('hidden', status !== 'escalated');
     $('#humanReplyPanel').classList.toggle('hidden', status !== 'human_owned');
@@ -221,4 +213,5 @@
   $('#connect').addEventListener('click', connect); $('#refresh').addEventListener('click', connect);
   $('#takeoverButton').addEventListener('click', takeOver);
   $('#humanReplyForm').addEventListener('submit', sendHumanReply);
+  connect();
 })();

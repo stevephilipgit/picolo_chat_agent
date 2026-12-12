@@ -220,6 +220,20 @@ class ConversationStore:
                 db.execute(f"DELETE FROM conversation_messages WHERE conversation_id IN ({id_marks})", ids)
                 db.execute(f"DELETE FROM conversations WHERE conversation_id IN ({id_marks})", ids)
 
+    def all_thread_ids(self) -> list[str]:
+        with self._connect() as db:
+            rows = db.execute("SELECT conversation_id FROM conversations").fetchall()
+            return [f"conversation:{row[0]}:{turn}"
+                    for row in rows
+                    for turn in range(1, db.execute(
+                        "SELECT COUNT(*) FROM conversation_messages WHERE conversation_id=? AND role='user'",
+                        (row[0],)).fetchone()[0] + 1)]
+
+    def reset_all(self) -> None:
+        with self._connect() as db:
+            db.execute("DELETE FROM conversation_messages")
+            db.execute("DELETE FROM conversations")
+
     def demo_thread_ids(self, ticket_ids: list[int]) -> list[str]:
         if not ticket_ids:
             return []

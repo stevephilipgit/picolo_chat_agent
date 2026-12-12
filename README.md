@@ -49,9 +49,11 @@ read `.env`. Environment variable names and safe defaults are listed in
 
 For the deterministic customer walkthrough, set `LLM_MODE=demo` in the shell
 or local `.env`; the prepared 5901–5903 stories use scripted offline responses.
-Set distinct `OPERATOR_TOKEN` and `APPROVAL_TOKEN` values before opening the
-operator console. The first protects internal inspection routes; the second
-plus an approver name is required for approval decisions and demo reset.
+The local launcher supplies demo-only `OPERATOR_TOKEN`, `APPROVAL_TOKEN`,
+`OPERATOR_NAME`, and `APPROVER_NAME` defaults when they are not already in the
+shell or `.env`. The browser does not ask for or store these values; the API
+applies them only to loopback requests. Change them in the server environment
+for a private demo. This is not production authentication.
 Verified guests start with email and order number; the browser receives
 conversation-scoped access tokens and stores the transcript server-side. These
 are local demo controls, not production identity, RBAC, or tenant auth.
@@ -66,10 +68,10 @@ the two-server scripts above.
 
 | Service | Endpoints |
 |---|---|
-| Agent customer API | GET `/catalog`; POST `/conversations`; GET `/conversations/{id}` and `/status`; POST `/conversations/{id}/messages`; GET `/customers/{id}/workspace` |
+| Agent customer API | GET `/catalog`; POST `/checkout`, `/conversations`; GET `/conversations/{id}` and `/status`; POST `/conversations/{id}/messages`; GET `/customers/{id}/workspace` |
 | Agent operator API | GET `/operator/conversations`, `/operator/conversations/{id}`, `/operator/calls`; POST `/operator/conversations/{id}/takeover` and `/messages`; POST `/tickets/process`; GET `/tickets`, `/tickets/{id}/trace`, `/approvals`, `/evals/scorecard` |
 | Agent UI | `/` storefront/chat; `/operator` support inbox; `/ui/` engineering workbench |
-| Shopify mock | GET `/shopify/products`, customers, orders, and fulfillments; idempotent POST refund, replacement, cancel, and address writes |
+| Shopify mock | GET `/shopify/products`, customers, orders, and fulfillments; idempotent POST order creation, refund, replacement, cancel, and address writes |
 | Carrier mock | GET `/carrier/tracking/{tracking_no}` |
 | Gorgias mock | GET ticket/customer history; POST ticket/customer messages and escalation |
 | Policies/mock diagnostics | GET `/policies`, `/policies/{name}`, `/_calls`; local reset routes for demos/evals |
@@ -108,23 +110,27 @@ write. Re-run the command to refresh these numbers.
 ### Demo steps
 
 1. Start both servers and open the storefront at `http://127.0.0.1:8081/`.
-2. Browse seeded products. Open Picolo chat and choose the refund story
+   The local demo uses server-side `Demo Support` / `Demo Approver` identities;
+   no operator login or token entry is needed in the browser.
+2. Add a product to the bag, place a simulated order, then choose **Ask Picolo
+   about this order**. Type a natural-language concern. The verified order is
+   attached to the conversation and the run follows the agent graph.
+3. For the pre-scripted refund case, open Picolo chat and choose the refund story
    (5902). Confirm the assistant says the refund was issued only after the
    mock refund succeeds.
-3. Choose the cancellation story (5901). The chat shows pending approval;
-   no cancellation is recorded yet. Open `/operator`, enter both operator and
-   approval credentials plus an approver name, and approve or reject. Approval
-   refetches and revalidates evidence. The customer transcript updates after
-   the decision.
-4. Choose the identity-check story (5903). Confirm the order mismatch is
+4. Choose the cancellation story (5901). The chat shows pending approval;
+   no cancellation is recorded yet. Open `/operator` and approve or reject.
+   Approval refetches and revalidates evidence. The customer transcript updates
+   after the decision.
+5. Choose the identity-check story (5903). Confirm the order mismatch is
    escalated and no Shopify write appears. In `/operator`, find the ticket in
-   the escalation queue, review the customer message and evidence, enter your
-   operator name, and take over. Reply from the same panel; the customer
-   transcript updates within its polling interval.
-5. In `/operator`, inspect the same conversations, transcript, evidence,
+   the escalation queue, review the customer message and evidence, and take
+   over. Reply from the same panel; the customer transcript updates within its
+   polling interval.
+6. In `/operator`, inspect the same conversations, transcript, evidence,
    decision, trace, approvals, and mock call log. Customer data stays in the
    customer workspace; internal details stay in the operator console.
-6. Refresh the storefront and confirm the conversation remains. Verify a
+7. Refresh the storefront and confirm the conversation remains. Verify a
    normal seeded account with `customer2@example.com` and order `1100` to see
    its profile/order history and saved conversations.
 
@@ -167,11 +173,13 @@ for batches of five and the Groq quota-header command.
   local mock database and call log; they do not contact those vendors.
 - Internal trace, ticket, call-log, scorecard and approval routes require the
   operator token; approval decisions and reset additionally require the
-  approval token and named approver. Customer conversation/workspace reads
-  require an opaque per-conversation token. Keep both services on loopback;
-  this is not production authentication or role-based authorization.
-- Storefront checkout is intentionally unavailable. Products, prices, orders,
-  and customer details are synthetic seed data.
+  approval token and named approver. The local launcher supplies demo-only
+  server-side defaults for loopback browser use. Customer conversation/workspace
+  reads require an opaque per-conversation token. This is not production auth.
+- The storefront supports a simulated checkout that creates a synthetic mock
+  order and logs the write. Payment is not collected; no card fields exist.
+- Demo reset clears all local customer chats, run traces, approvals, and mock
+  records. Refresh the storefront after reset to discard its stale chat token.
 - Groq free-tier request and token quotas can change and may be exhausted.
   The daily local request budget is a separate guardrail, not a provider quota
   guarantee. Replay avoids model requests only for requests already recorded.

@@ -136,6 +136,10 @@ class ApprovalStore:
         with self._connect() as db:
             db.execute(f"DELETE FROM approvals WHERE ticket_id IN ({marks})", ticket_ids)
 
+    def reset_all(self) -> None:
+        with self._connect() as db:
+            db.execute("DELETE FROM approvals")
+
     @staticmethod
     def _record(row: sqlite3.Row) -> ApprovalRecord:
         return ApprovalRecord(

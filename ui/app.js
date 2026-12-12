@@ -23,9 +23,6 @@
   };
   async function request(path, options = {}) {
     const headers = new Headers(options.headers || {});
-    if ($('#operatorToken')?.value) headers.set('X-Operator-Token', $('#operatorToken').value);
-    if ($('#approvalToken')?.value) headers.set('X-Approval-Token', $('#approvalToken').value);
-    if ($('#approverName')?.value) headers.set('X-Approver', $('#approverName').value);
     const response = await fetch(path, { ...options, headers });
     let body;
     try { body = await response.json(); } catch { body = {}; }
@@ -132,6 +129,9 @@
     }
     try {
       await request('/demo/reset', { method: 'POST' });
+      for (const key of Object.keys(localStorage)) {
+        if (key === 'picolo_active_conversation' || key.startsWith('picolo_conversation_token_')) localStorage.removeItem(key);
+      }
       resetRun();
       await loadTickets();
       await loadCalls();

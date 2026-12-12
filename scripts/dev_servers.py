@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import time
+import argparse
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,9 +53,18 @@ def load_env_file(path: Path, environ: dict[str, str] | None = None) -> dict[str
     return loaded
 
 
-def run_servers() -> int:
+def run_servers(*, read_dotenv: bool = True) -> int:
     os.chdir(ROOT)
-    load_env_file(ROOT / ".env")
+    if read_dotenv:
+        load_env_file(ROOT / ".env")
+    # Local demonstration identities; explicit shell/.env values take priority.
+    os.environ.setdefault("LLM_MODE", "demo")
+    os.environ.setdefault("OPERATOR_TOKEN", "picolo-local-operator")
+    os.environ.setdefault("APPROVAL_TOKEN", "picolo-local-approval")
+    os.environ.setdefault("OPERATOR_NAME", "Demo Support")
+    os.environ.setdefault("APPROVER_NAME", "Demo Approver")
+    os.environ.setdefault("AGENT_DATABASE_PATH", "agent_data/customer_demo.db")
+    os.environ.setdefault("DATABASE_PATH", "data/customer_demo.db")
     commands = [
         [sys.executable, "-m", "uvicorn", "mock_server.main:app", "--host", "127.0.0.1", "--port", "8000"],
         [sys.executable, "-m", "uvicorn", "agent.api:app", "--host", "127.0.0.1", "--port", "8081"],
@@ -90,4 +100,7 @@ def run_servers() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(run_servers())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--no-dotenv", action="store_true", help="do not read the local .env file")
+    arguments = parser.parse_args()
+    raise SystemExit(run_servers(read_dotenv=not arguments.no_dotenv))

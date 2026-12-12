@@ -5,18 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Picolo Support Operations</title>
   <link rel="stylesheet" href="/ui/operator.css">
+  <style>.op-pages{display:flex;gap:16px;white-space:nowrap}.op-pages a,.page-links a{color:#59685f;font-size:11px;text-decoration:none}.op-pages a[aria-current="page"],.page-links a[aria-current="page"]{color:#18543c;font-weight:700}@media(max-width:950px){.op-pages{flex-wrap:wrap;gap:10px}}</style>
   <script src="/ui/operator.js" defer></script>
 </head>
 <body>
   <header class="op-header">
     <a href="/" class="op-brand"><span>p.</span> picolo <small>support operations</small></a>
-    <div class="op-auth">
-      <label>Operator token<input id="operatorToken" type="password" autocomplete="off" placeholder="OPERATOR_TOKEN"></label>
-      <label>Your name<input id="operatorName" autocomplete="name" placeholder="Operator name"></label>
-      <label>Approval token<input id="approvalToken" type="password" autocomplete="off" placeholder="APPROVAL_TOKEN"></label>
-      <label>Approver name<input id="approverName" autocomplete="name" placeholder="Approver name"></label>
-      <button id="connect" class="button">Connect</button>
-    </div>
+    <nav class="op-pages" aria-label="Picolo pages"><a href="/">Shop</a><a href="/operator" aria-current="page">Support inbox</a><a href="/ui/">Agent workspace</a></nav>
+    <div class="op-auth"><span id="operatorIdentity" class="quiet">Local demo operator</span>
+      <button id="connect" class="button">Refresh queue</button></div>
   </header>
   <main>
     <div class="op-intro">
