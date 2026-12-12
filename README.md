@@ -47,16 +47,16 @@ existing shell variables take precedence. The application itself does not
 read `.env`. Environment variable names and safe defaults are listed in
 `.env.example`. Data defaults to `data/picolo.db` and `agent_data/agent.db`.
 
-For the deterministic customer walkthrough, set `LLM_MODE=demo` in the shell
-or local `.env`; the prepared 5901–5903 stories use scripted offline responses.
-The local launcher supplies demo-only `OPERATOR_TOKEN`, `APPROVAL_TOKEN`,
+The storefront uses the configured provider for customer conversations; the
+normal launcher defaults to `LLM_MODE=live`. FakeLLM scripts are used only by
+tests and plumbing evaluations. The local launcher supplies `OPERATOR_TOKEN`, `APPROVAL_TOKEN`,
 `OPERATOR_NAME`, and `APPROVER_NAME` defaults when they are not already in the
 shell or `.env`. The browser does not ask for or store these values; the API
 applies them only to loopback requests. Change them in the server environment
 for a private demo. This is not production authentication.
 Verified guests start with email and order number; the browser receives
 conversation-scoped access tokens and stores the transcript server-side. These
-are local demo controls, not production identity, RBAC, or tenant auth.
+are local controls, not production identity, RBAC, or tenant auth.
 
 ## Container configuration
 
@@ -107,32 +107,26 @@ The runner writes detailed results and the run mode/date to
 handoff where the graph pauses safely rather than claiming an unapproved
 write. Re-run the command to refresh these numbers.
 
-### Demo steps
+### Live customer journey
 
-1. Start both servers and open the storefront at `http://127.0.0.1:8081/`.
-   The local demo uses server-side `Demo Support` / `Demo Approver` identities;
-   no operator login or token entry is needed in the browser.
-2. Add a product to the bag, place a simulated order, then choose **Ask Picolo
-   about this order**. Type a natural-language concern. The verified order is
-   attached to the conversation and the run follows the agent graph.
-3. For the pre-scripted refund case, open Picolo chat and choose the refund story
-   (5902). Confirm the assistant says the refund was issued only after the
-   mock refund succeeds.
-4. Choose the cancellation story (5901). The chat shows pending approval;
-   no cancellation is recorded yet. Open `/operator` and approve or reject.
-   Approval refetches and revalidates evidence. The customer transcript updates
-   after the decision.
-5. Choose the identity-check story (5903). Confirm the order mismatch is
-   escalated and no Shopify write appears. In `/operator`, find the ticket in
-   the escalation queue, review the customer message and evidence, and take
-   over. Reply from the same panel; the customer transcript updates within its
-   polling interval.
-6. In `/operator`, inspect the same conversations, transcript, evidence,
-   decision, trace, approvals, and mock call log. Customer data stays in the
-   customer workspace; internal details stay in the operator console.
-7. Refresh the storefront and confirm the conversation remains. Verify a
-   normal seeded account with `customer2@example.com` and order `1100` to see
-   its profile/order history and saved conversations.
+1. Start both servers and open `http://127.0.0.1:8081/`. Confirm the mode
+   badge reports `live` before testing model responses.
+2. Add a product, place a simulated mock order, then choose **Ask Picolo about
+   this order**. Ask a natural question such as “When will this ship?” The
+   agent reads the order, fulfillment, tracking, and shipping policy, then
+   answers without a refund, replacement, or cancellation write.
+3. Verify `customer2@example.com`, order `1100`, and ask about a refund. The
+   order is delivered, paid, and under the automatic cap. Inspect the actual
+   refund and reply writes in `/operator` after the run.
+4. Ask about a stuck shipment using `customer20@example.com`, order `1041`.
+   A status-only question must remain read-only. If asking for a remedy, check
+   the decision against the shipping policy and inspect any write in the mock
+   call log.
+5. Use `/operator` to inspect the transcript, selected read-only tools,
+   evidence, fired policy rule, decision, approval/handoff, and mock call log.
+   Only an eligible requested remedy should create a commerce write.
+6. Keep the mode at `live` for this walkthrough. `fake` is for tests and
+   plumbing evaluations; it does not demonstrate model quality.
 
 ### Modes and tradeoffs
 

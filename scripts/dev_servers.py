@@ -57,8 +57,8 @@ def run_servers(*, read_dotenv: bool = True) -> int:
     os.chdir(ROOT)
     if read_dotenv:
         load_env_file(ROOT / ".env")
-    # Local demonstration identities; explicit shell/.env values take priority.
-    os.environ.setdefault("LLM_MODE", "demo")
+    # Live model use is the normal app path; explicit shell/.env values take priority.
+    os.environ.setdefault("LLM_MODE", "live")
     os.environ.setdefault("OPERATOR_TOKEN", "picolo-local-operator")
     os.environ.setdefault("APPROVAL_TOKEN", "picolo-local-approval")
     os.environ.setdefault("OPERATOR_NAME", "Demo Support")

@@ -47,8 +47,9 @@ def test_customer_storefront_and_operator_console_use_safe_dom_and_real_routes()
     for endpoint in ("/operator/conversations", "/operator/calls", "/approvals/",
                      "/takeover", "/messages"):
         assert endpoint in operator
-    for content in ("chatLauncher", "demoPrompts", "product-grid", "guestForm", "chatForm"):
+    for content in ("chatLauncher", "chatOrderContext", "product-grid", "guestForm", "chatForm"):
         assert content in html
+    assert "data-demo" not in html and "startDemo" not in storefront
     assert (root / "operator.html").is_file()
 
 
@@ -72,13 +73,14 @@ def test_operator_ui_has_live_escalation_queue_and_human_reply_controls():
         assert endpoint in source
 
 
-def test_storefront_supports_demo_cart_checkout_and_order_chat():
+def test_storefront_supports_order_checkout_and_freeform_live_chat():
     html = (ROOT / "ui" / "storefront.html").read_text(encoding="utf-8")
     source = (ROOT / "ui" / "storefront.js").read_text(encoding="utf-8")
     assert 'id="bagButton"' in html and 'id="checkoutForm"' in html
     assert 'id="askAboutOrder"' in html
     assert "'/checkout'" in source
     assert "createConversation({ email: order.email, order_id: order.id })" in source
+    assert "data-demo" not in html and "startDemo" not in source
 
 
 def test_product_modules_share_one_cross_page_navigation():

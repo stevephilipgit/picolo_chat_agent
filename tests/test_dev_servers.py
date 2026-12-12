@@ -43,3 +43,5 @@ def test_dev_launchers_delegate_to_environment_loading_supervisor():
     assert "Customer storefront: http://127.0.0.1:8081/" in supervisor
     assert "Support operator console: http://127.0.0.1:8081/operator" in supervisor
     assert "Engineering workbench: http://127.0.0.1:8081/ui/" in supervisor
+    assert 'os.environ.setdefault("LLM_MODE", "live")' in supervisor
+    assert "LLM_MODE=live" in (root / ".env.example").read_text(encoding="utf-8")

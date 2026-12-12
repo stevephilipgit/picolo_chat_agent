@@ -164,7 +164,7 @@
     Object.entries(result.access_tokens || {}).forEach(([id, token]) => localStorage.setItem(tokenKey(id), token));
     saveConversation(result.conversation, result.access_token, result.customer);
     showOrderContext(result.order_context);
-    $('#demoPrompts').classList.add('hidden'); $('#chatIdentity').classList.add('hidden');
+    $('#chatIdentity').classList.add('hidden');
     $('#transcript').classList.remove('hidden'); $('#chatForm').classList.remove('hidden');
     $('#transcript').replaceChildren();
     return result.conversation;
@@ -195,7 +195,7 @@
     if (!state.token) { localStorage.removeItem('picolo_active_conversation'); state.conversationId = null; return false; }
     try {
       const conversation = await api(`/conversations/${encodeURIComponent(state.conversationId)}`);
-      $('#demoPrompts').classList.add('hidden'); $('#chatIdentity').classList.add('hidden');
+      $('#chatIdentity').classList.add('hidden');
       $('#transcript').classList.remove('hidden'); $('#chatForm').classList.remove('hidden');
       state.status = conversation.status; renderTranscript(conversation.messages); beginPolling(conversation.status);
       if (conversation.customer_id) {
@@ -220,14 +220,6 @@
   function beginPolling(status) {
     if (state.polling) clearInterval(state.polling);
     if (['pending', 'escalated', 'human_owned'].includes(status)) state.polling = setInterval(refreshConversation, 4000);
-  }
-
-  async function startDemo(ticketId, text) {
-    openChat(); $('#chatError').classList.add('hidden');
-    try {
-      await createConversation({ demo_ticket_id: Number(ticketId) });
-      await sendMessage(text);
-    } catch (error) { showChatError(error.message); }
   }
 
   function showChatError(message) {
@@ -310,12 +302,6 @@
   });
   $('#chatForm').addEventListener('submit', event => { event.preventDefault(); sendMessage(); });
   $('#retryMessage').addEventListener('click', () => { if (state.pendingRetry) sendMessage(state.pendingRetry.body, state.pendingRetry.requestId); });
-  document.querySelectorAll('[data-demo]').forEach(button => button.addEventListener('click', () => {
-    const prompts = { '5902': 'My order was delivered two days ago. Could you help me with a refund?',
-      '5901': 'Please cancel my unfulfilled order. What can you do?',
-      '5903': 'I need a refund for my order. Can you help me check it?' };
-    startDemo(button.dataset.demo, prompts[button.dataset.demo]);
-  }));
   $('#chatInput').addEventListener('keydown', event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); $('#chatForm').requestSubmit(); } });
   $('#askProduct').addEventListener('click', () => { const name = state.selectedProduct?.name || 'that product'; $('#productDialog').classList.add('hidden'); openChat(); $('#chatInput').value = `Could you tell me more about ${name}?`; $('#chatInput').focus(); });
   document.querySelectorAll('[data-close="product"]').forEach(button => button.addEventListener('click', () => $('#productDialog').classList.add('hidden')));
