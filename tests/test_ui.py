@@ -16,7 +16,7 @@ def test_ui_is_connected_to_real_run_approval_and_scorecard_routes():
     source = (ROOT / "ui" / "app.js").read_text(encoding="utf-8")
     for endpoint in ("/tickets", "/tickets/process", "/approvals", "/evals/scorecard", "/mock/calls"):
         assert endpoint in source
-    for endpoint in ("/demo/reset",):
+    for endpoint in ("/sandbox/reset",):
         assert endpoint in source
     assert "operatorToken" not in source
     assert "approvalToken" not in source

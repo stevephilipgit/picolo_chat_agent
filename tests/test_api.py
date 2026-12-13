@@ -15,13 +15,14 @@ from agent.approvals import ApprovalStore
 from agent.graph import GraphRuntime, initial_state
 from agent.llm import FakeLLM, ReplayLLM
 from agent.state import AuditEntry, Classification
-from evals.fake_scripts import scripts_for
+from tests.scripted import ScriptedRuntime
 
 
 @pytest.fixture(autouse=True)
 def api_test_authorization(monkeypatch):
     monkeypatch.setenv("APPROVAL_TOKEN", "pytest-token")
     monkeypatch.setenv("OPERATOR_TOKEN", "operator-test-token")
+    monkeypatch.setenv("SANDBOX_SCENARIOS", "1")
 
 
 class RuntimeStub:
@@ -209,20 +210,18 @@ def test_api_replay_cache_miss_escalates_with_holding_reply(tmp_path, live_mock,
     state = response.json()
     assert any("CacheMissError" in error for error in state["errors"])
     assert state["decision"]["resolution"] == "escalate"
-    assert state["reply"]["draft"] == "We are reviewing your request and will follow up with you shortly."
+    assert "third time" in state["reply"]["draft"].lower()
     calls = httpx.get(f"{live_mock}/_calls").json()
     assert any(call["path"] == "/gorgias/tickets/5001/escalate" for call in calls)
     assert any(call["path"] == "/gorgias/tickets/5001/messages" for call in calls)
     runtime.close()
 
 
-def make_demo_graph_client(tmp_path, live_mock):
+def make_scripted_graph_client(tmp_path, live_mock):
     from mock_server.seed import seed_database
     seed_database()
     ticket = httpx.get(f"{live_mock}/gorgias/tickets/5901").json()
-    scenario = {"id": "demo_approval_over_cap", "ticket": ticket, "expected_resolution": "cancel"}
-    llm = FakeLLM(scripts_for(scenario))
-    runtime = GraphRuntime(str(tmp_path / "demo-graph.db"), llm=llm, api_base_url=live_mock)
+    runtime = ScriptedRuntime(str(tmp_path / "scripted-graph.db"), api_base_url=live_mock)
     app = create_app(runtime)
     app.state.mock_url = live_mock
     async def fetch_seeded(ticket_id):
@@ -231,16 +230,15 @@ def make_demo_graph_client(tmp_path, live_mock):
     app.state.fetch_ticket = fetch_seeded
     client = TestClient(app)
     client.headers.update({"X-Operator-Token": "operator-test-token", "X-Approval-Token": "pytest-token",
-                           "X-Approver": "Demo Operator"})
+                           "X-Approver": "Support Operator"})
     return client, runtime
-
 
 def test_demo_approval_ticket_is_listed_separately(tmp_path, live_mock, monkeypatch):
     monkeypatch.setenv("MOCK_API_BASE_URL", live_mock)
     client = api_client(RuntimeStub(tmp_path / "agent.db"))
     response = client.get("/tickets")
     assert response.status_code == 200
-    assert any(ticket["id"] == 5901 for ticket in response.json()["demo_tickets"])
+    assert any(ticket["id"] == 5901 for ticket in response.json()["scenario_tickets"])
 
 
 @pytest.mark.parametrize("ticket_id,expected_path,forbidden_prefix", [
@@ -249,12 +247,12 @@ def test_demo_approval_ticket_is_listed_separately(tmp_path, live_mock, monkeypa
 ])
 def test_demo_auto_refund_and_identity_mismatch_are_real_graph_runs(
         tmp_path, live_mock, monkeypatch, ticket_id, expected_path, forbidden_prefix):
-    monkeypatch.setenv("LLM_MODE", "demo")
+    monkeypatch.setenv("LLM_MODE", "fake")
     httpx.post(f"{live_mock}/_reset").raise_for_status()
     httpx.post(f"{live_mock}/_calls/reset").raise_for_status()
     from mock_server.seed import seed_database
     seed_database()
-    runtime = GraphRuntime(str(tmp_path / f"graph-{ticket_id}.db"), llm=FakeLLM(), api_base_url=live_mock)
+    runtime = ScriptedRuntime(str(tmp_path / f"graph-{ticket_id}.db"), api_base_url=live_mock)
     app = create_app(runtime)
     app.state.mock_url = live_mock
     async def fetch_seeded(ticket):
@@ -278,11 +276,11 @@ def test_demo_auto_refund_and_identity_mismatch_are_real_graph_runs(
 
 
 def test_demo_reset_makes_all_three_scenarios_repeatable(tmp_path, live_mock, monkeypatch):
-    monkeypatch.setenv("LLM_MODE", "demo")
+    monkeypatch.setenv("LLM_MODE", "fake")
     monkeypatch.setenv("APPROVAL_TOKEN", "pytest-token")
     from mock_server.seed import seed_database
     seed_database()
-    runtime = GraphRuntime(str(tmp_path / "reset-demo.db"), llm=FakeLLM(), api_base_url=live_mock)
+    runtime = ScriptedRuntime(str(tmp_path / "reset-scenarios.db"), api_base_url=live_mock)
     app = create_app(runtime)
     app.state.mock_url = live_mock
     async def fetch_seeded(ticket_id):
@@ -291,7 +289,7 @@ def test_demo_reset_makes_all_three_scenarios_repeatable(tmp_path, live_mock, mo
     app.state.fetch_ticket = fetch_seeded
     client = TestClient(app)
     client.headers.update({"X-Operator-Token": "operator-test-token", "X-Approval-Token": "pytest-token",
-                           "X-Approver": "Demo Operator"})
+                           "X-Approver": "Support Operator"})
     for ticket_id in (5902, 5901, 5903):
         response = client.post("/tickets/process", json={"id": ticket_id})
         assert response.status_code == 200, response.text
@@ -308,11 +306,11 @@ def test_demo_reset_makes_all_three_scenarios_repeatable(tmp_path, live_mock, mo
     stale_id = fresh_conversation.json()["conversation"]["id"]
     stale_token = fresh_conversation.json()["access_token"]
     monkeypatch.setenv("LLM_MODE", "live")
-    assert client.post("/demo/reset").status_code == 200
+    assert client.post("/sandbox/reset").status_code == 200
     assert client.get("/tickets/5902/run").status_code == 404
     assert client.get(f"/conversations/{stale_id}", headers={"X-Conversation-Token": stale_token}).status_code == 404
     assert httpx.get(f"{live_mock}/_calls").json() == []
-    monkeypatch.setenv("LLM_MODE", "demo")
+    monkeypatch.setenv("LLM_MODE", "fake")
     rerun = client.post("/tickets/process", json={"id": 5902})
     assert rerun.status_code == 200, rerun.text
     assert any(call["path"] == "/shopify/orders/1100/refunds"
@@ -324,7 +322,7 @@ def test_sandbox_reset_refuses_nonlocal_mock_service(tmp_path, monkeypatch):
     monkeypatch.setenv("LLM_MODE", "live")
     client = api_client(RuntimeStub(tmp_path / "remote-mock-reset.db"))
     client.app.state.mock_url = "https://example.invalid"
-    response = client.post("/demo/reset")
+    response = client.post("/sandbox/reset")
     assert response.status_code == 403
     assert response.json()["detail"] == "Sandbox reset is limited to a local mock service."
 
@@ -349,28 +347,44 @@ def test_internal_operator_apis_are_not_customer_routes(tmp_path):
     assert client.post("/tickets/process", json={"id": 5902}).status_code == 401
 
 
+def test_prepared_scenarios_are_hidden_when_sandbox_flag_is_off(tmp_path, monkeypatch):
+    monkeypatch.setenv("SANDBOX_SCENARIOS", "0")
+    runtime = RuntimeStub(tmp_path / "scenario-gate.db")
+    client = api_client(runtime)
+    client.app.state.mock_url = "http://127.0.0.1:8000"
+
+    async def prepared_ticket(_ticket_id):
+        return {"id": 5902, "is_scenario": True, "messages": []}
+
+    client.app.state.fetch_ticket = prepared_ticket
+    response = client.post("/tickets/process", json={"id": 5902})
+    assert response.status_code == 404
+    assert runtime.calls == 0
+
+
 def test_loopback_demo_ui_uses_server_side_operator_and_approval_identity(tmp_path, monkeypatch):
     monkeypatch.setenv("OPERATOR_TOKEN", "local-operator")
     monkeypatch.setenv("APPROVAL_TOKEN", "local-approval")
-    monkeypatch.setenv("OPERATOR_NAME", "Demo Support")
-    monkeypatch.setenv("APPROVER_NAME", "Demo Approver")
+    monkeypatch.setenv("OPERATOR_NAME", "Local Support")
+    monkeypatch.setenv("APPROVER_NAME", "Local Approver")
     app = create_app(RuntimeStub(tmp_path / "loopback-operator.db"))
     client = TestClient(app, client=("127.0.0.1", 8080))
     session = client.get("/operator/session")
     assert session.status_code == 200
-    assert session.json() == {"operator_name": "Demo Support", "approver_name": "Demo Approver"}
+    assert session.json() == {"operator_name": "Local Support", "approver_name": "Local Approver"}
     assert client.get("/approvals").status_code == 200
     assert client.get("/operator/conversations").status_code == 200
 
 
 def test_customer_conversation_refund_is_private_persistent_and_idempotent(tmp_path, live_mock, monkeypatch):
-    monkeypatch.setenv("LLM_MODE", "demo")
+    monkeypatch.setenv("LLM_MODE", "fake")
     monkeypatch.setenv("OPERATOR_TOKEN", "operator-test-token")
+    monkeypatch.setenv("SANDBOX_SCENARIOS", "1")
     httpx.post(f"{live_mock}/_reset").raise_for_status()
     httpx.post(f"{live_mock}/_calls/reset").raise_for_status()
     from mock_server.seed import seed_database
     seed_database()
-    runtime = GraphRuntime(str(tmp_path / "customer-api.db"), llm=FakeLLM(), api_base_url=live_mock)
+    runtime = ScriptedRuntime(str(tmp_path / "customer-api.db"), api_base_url=live_mock)
     app = create_app(runtime)
     app.state.mock_url = live_mock
     async def fetch_seeded(ticket_id):
@@ -378,7 +392,7 @@ def test_customer_conversation_refund_is_private_persistent_and_idempotent(tmp_p
             return await client.get(f"{live_mock}/gorgias/tickets/{ticket_id}")
     app.state.fetch_ticket = fetch_seeded
     client = TestClient(app)
-    created = client.post("/conversations", json={"demo_ticket_id": 5902})
+    created = client.post("/conversations", json={"scenario_ticket_id": 5902})
     assert created.status_code == 200, created.text
     conversation_id = created.json()["conversation"]["id"]
     token = created.json()["access_token"]
@@ -408,14 +422,15 @@ def test_customer_conversation_refund_is_private_persistent_and_idempotent(tmp_p
 
 
 def test_customer_conversation_approval_updates_the_same_transcript(tmp_path, live_mock, monkeypatch):
-    monkeypatch.setenv("LLM_MODE", "demo")
+    monkeypatch.setenv("LLM_MODE", "fake")
     monkeypatch.setenv("APPROVAL_TOKEN", "pytest-token")
     monkeypatch.setenv("OPERATOR_TOKEN", "operator-test-token")
+    monkeypatch.setenv("SANDBOX_SCENARIOS", "1")
     httpx.post(f"{live_mock}/_reset").raise_for_status()
     httpx.post(f"{live_mock}/_calls/reset").raise_for_status()
     from mock_server.seed import seed_database
     seed_database()
-    runtime = GraphRuntime(str(tmp_path / "customer-approval.db"), llm=FakeLLM(), api_base_url=live_mock)
+    runtime = ScriptedRuntime(str(tmp_path / "customer-approval.db"), api_base_url=live_mock)
     app = create_app(runtime)
     app.state.mock_url = live_mock
     async def fetch_seeded(ticket_id):
@@ -423,7 +438,7 @@ def test_customer_conversation_approval_updates_the_same_transcript(tmp_path, li
             return await client.get(f"{live_mock}/gorgias/tickets/{ticket_id}")
     app.state.fetch_ticket = fetch_seeded
     client = TestClient(app)
-    created = client.post("/conversations", json={"demo_ticket_id": 5901}).json()
+    created = client.post("/conversations", json={"scenario_ticket_id": 5901}).json()
     cid, token = created["conversation"]["id"], created["access_token"]
     customer_headers = {"X-Conversation-Token": token}
     result = client.post(f"/conversations/{cid}/messages", headers=customer_headers,
@@ -440,7 +455,7 @@ def test_customer_conversation_approval_updates_the_same_transcript(tmp_path, li
     customer_view = client.get(f"/conversations/{cid}", headers=customer_headers).json()
     assert customer_view["status"] == "completed"
     assert customer_view["messages"][-1]["role"] == "assistant"
-    assert "completed" in customer_view["messages"][-1]["body"].lower()
+    assert "cancellation request has been completed" in customer_view["messages"][-1]["body"].lower()
     after = httpx.get(f"{live_mock}/_calls").json()
     assert any(call["path"] == "/shopify/orders/1099/cancel" for call in after)
     runtime.close()
@@ -448,10 +463,10 @@ def test_customer_conversation_approval_updates_the_same_transcript(tmp_path, li
 
 def test_demo_checkout_to_customer_chat_answers_status_with_read_only_tools(
         tmp_path, live_mock, monkeypatch):
-    monkeypatch.setenv("LLM_MODE", "demo")
+    monkeypatch.setenv("LLM_MODE", "fake")
     httpx.post(f"{live_mock}/_reset").raise_for_status()
     httpx.post(f"{live_mock}/_calls/reset").raise_for_status()
-    runtime = GraphRuntime(str(tmp_path / "checkout-chat.db"), llm=FakeLLM(), api_base_url=live_mock)
+    runtime = ScriptedRuntime(str(tmp_path / "checkout-chat.db"), api_base_url=live_mock)
     app = create_app(runtime)
     app.state.mock_url = live_mock
     client = TestClient(app)
@@ -498,12 +513,12 @@ def test_demo_checkout_to_customer_chat_answers_status_with_read_only_tools(
 
 
 def test_customer_conversation_identity_mismatch_escalates_without_shopify_write(tmp_path, live_mock, monkeypatch):
-    monkeypatch.setenv("LLM_MODE", "demo")
+    monkeypatch.setenv("LLM_MODE", "fake")
     httpx.post(f"{live_mock}/_reset").raise_for_status()
     httpx.post(f"{live_mock}/_calls/reset").raise_for_status()
     from mock_server.seed import seed_database
     seed_database()
-    runtime = GraphRuntime(str(tmp_path / "customer-identity.db"), llm=FakeLLM(), api_base_url=live_mock)
+    runtime = ScriptedRuntime(str(tmp_path / "customer-identity.db"), api_base_url=live_mock)
     app = create_app(runtime)
     app.state.mock_url = live_mock
     async def fetch_seeded(ticket_id):
@@ -511,7 +526,7 @@ def test_customer_conversation_identity_mismatch_escalates_without_shopify_write
             return await client.get(f"{live_mock}/gorgias/tickets/{ticket_id}")
     app.state.fetch_ticket = fetch_seeded
     client = TestClient(app)
-    created = client.post("/conversations", json={"demo_ticket_id": 5903}).json()
+    created = client.post("/conversations", json={"scenario_ticket_id": 5903}).json()
     cid, token = created["conversation"]["id"], created["access_token"]
     result = client.post(f"/conversations/{cid}/messages", headers={"X-Conversation-Token": token},
                          json={"body": "Please refund this order.", "client_message_id": "identity-customer-turn"})
@@ -525,13 +540,14 @@ def test_customer_conversation_identity_mismatch_escalates_without_shopify_write
 
 
 def test_free_text_handoff_live_queue_takeover_and_human_reply(tmp_path, live_mock, monkeypatch):
-    monkeypatch.setenv("LLM_MODE", "demo")
+    monkeypatch.setenv("LLM_MODE", "fake")
     monkeypatch.setenv("OPERATOR_TOKEN", "operator-test-token")
+    monkeypatch.setenv("SANDBOX_SCENARIOS", "1")
     httpx.post(f"{live_mock}/_reset").raise_for_status()
     httpx.post(f"{live_mock}/_calls/reset").raise_for_status()
     from mock_server.seed import seed_database
     seed_database()
-    runtime = GraphRuntime(str(tmp_path / "human-handoff.db"), llm=FakeLLM(), api_base_url=live_mock)
+    runtime = ScriptedRuntime(str(tmp_path / "human-handoff.db"), api_base_url=live_mock)
     app = create_app(runtime)
     app.state.mock_url = live_mock
 
@@ -606,11 +622,11 @@ def test_free_text_handoff_live_queue_takeover_and_human_reply(tmp_path, live_mo
 
 
 def test_guest_email_order_verification_reopens_account_conversations(tmp_path, live_mock, monkeypatch):
-    monkeypatch.setenv("LLM_MODE", "demo")
+    monkeypatch.setenv("LLM_MODE", "fake")
     httpx.post(f"{live_mock}/_reset").raise_for_status()
     from mock_server.seed import seed_database
     seed_database()
-    runtime = GraphRuntime(str(tmp_path / "guest-workspace.db"), llm=FakeLLM(), api_base_url=live_mock)
+    runtime = ScriptedRuntime(str(tmp_path / "guest-workspace.db"), api_base_url=live_mock)
     app = create_app(runtime)
     app.state.mock_url = live_mock
     async def fetch_seeded(ticket_id):
@@ -645,14 +661,14 @@ def test_guest_email_order_verification_reopens_account_conversations(tmp_path, 
 
 @pytest.mark.parametrize("action,expected_status", [("approve", "approved"), ("reject", "rejected")])
 def test_demo_approval_decision_end_to_end(tmp_path, live_mock, action, expected_status, monkeypatch):
-    monkeypatch.setenv("LLM_MODE", "demo")
+    monkeypatch.setenv("LLM_MODE", "fake")
     monkeypatch.setenv("APPROVAL_TOKEN", "pytest-token")
-    client, runtime = make_demo_graph_client(tmp_path, live_mock)
+    client, runtime = make_scripted_graph_client(tmp_path, live_mock)
     processed = client.post("/tickets/process", json={"id": 5901})
     assert processed.status_code == 200
     assert runtime.approval_store.list_pending()[0].ticket_id == 5901
     approval_id = runtime.approval_store.list_pending()[0].approval_id
-    client.headers.update({"X-Approval-Token": "pytest-token", "X-Approver": "Demo Operator"})
+    client.headers.update({"X-Approval-Token": "pytest-token", "X-Approver": "Support Operator"})
     response = client.post(f"/approvals/{approval_id}/{action}")
     assert response.status_code == 200
     assert runtime.approval_store.get(approval_id).status == expected_status
@@ -667,9 +683,9 @@ def test_demo_approval_decision_end_to_end(tmp_path, live_mock, action, expected
 
 
 def test_demo_approval_is_aborted_when_revalidation_changes_order(tmp_path, live_mock, monkeypatch):
-    monkeypatch.setenv("LLM_MODE", "demo")
+    monkeypatch.setenv("LLM_MODE", "fake")
     monkeypatch.setenv("APPROVAL_TOKEN", "pytest-token")
-    client, runtime = make_demo_graph_client(tmp_path, live_mock)
+    client, runtime = make_scripted_graph_client(tmp_path, live_mock)
     assert client.post("/tickets/process", json={"id": 5901}).status_code == 200
     record = runtime.approval_store.list_pending()[0]
     from mock_server.db import database_path
@@ -678,7 +694,7 @@ def test_demo_approval_is_aborted_when_revalidation_changes_order(tmp_path, live
         order = json.loads(raw)
         order["fulfillment_status"] = "fulfilled"
         db.execute("UPDATE orders SET data = ? WHERE id = 1099", (json.dumps(order),))
-    client.headers.update({"X-Approval-Token": "pytest-token", "X-Approver": "Demo Operator"})
+    client.headers.update({"X-Approval-Token": "pytest-token", "X-Approver": "Support Operator"})
     response = client.post(f"/approvals/{record.approval_id}/approve")
     assert response.status_code == 409
     assert runtime.approval_store.get(record.approval_id).status == "invalidated"
