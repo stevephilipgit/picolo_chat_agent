@@ -1,4 +1,3 @@
-import os
 from decimal import Decimal
 
 from agent.idempotency import make_idempotency_key
@@ -7,10 +6,7 @@ from agent.policy_config import AUTO_APPROVAL_CAP_CENTS
 from agent.state import AgentState, GuardrailResult
 
 
-def guardrail(state: AgentState, confidence_threshold: float | None = None) -> dict:
-    threshold = confidence_threshold
-    if threshold is None:
-        threshold = float(os.getenv("CONFIDENCE_THRESHOLD", "0.80"))
+def guardrail(state: AgentState) -> dict:
     if state.policy_result is None or state.decision is None:
         result = GuardrailResult(passed=False, blocked_reason="Missing policy result or decision.", needs_human=True)
     elif state.decision.resolution.value != state.policy_result.resolution.value:
@@ -40,8 +36,6 @@ def guardrail(state: AgentState, confidence_threshold: float | None = None) -> d
             reason = "Policy risk flags require human review."
         elif actionable and not state.policy_result.auto_approvable:
             reason = "Policy result is not auto-approvable."
-        elif actionable and state.decision.confidence < threshold:
-            reason = f"Decision confidence is below the {threshold:.2f} threshold."
         if not actionable:
             result = GuardrailResult(
                 passed=False,

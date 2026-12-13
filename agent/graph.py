@@ -15,7 +15,7 @@ from langgraph.types import Command
 
 from agent.approvals import ApprovalStore
 from agent.idempotency import make_idempotency_key
-from agent.llm import build_llm, FakeLLM, LLM, ModelSettings
+from agent.llm import build_llm, LLM, ModelSettings
 from agent.nodes import act as act_node
 from agent.nodes import audit as audit_node
 from agent.nodes import approval as approval_node
@@ -56,9 +56,7 @@ def initial_state(ticket: dict[str, Any]) -> AgentState:
 
 
 def default_llm() -> LLM:
-    """Pick the configured provider; demo mode always remains offline."""
-    if os.getenv("LLM_MODE", "live").strip().lower() == "demo":
-        return FakeLLM()
+    """Build the configured live, record, replay, or fake runtime."""
     return build_llm()
 
 
@@ -89,7 +87,6 @@ class GraphRuntime:
                 llm=llm or default_llm(),
                 read_tools=ReadTools(client),
                 settings=ModelSettings.from_env(),
-                confidence_threshold=float(os.getenv("CONFIDENCE_THRESHOLD", "0.80")),
                 investigation_llm_loop=os.getenv("INVESTIGATE_LLM_LOOP", "0").strip().lower()
                 in {"1", "true", "yes", "on"},
             )
@@ -158,7 +155,7 @@ class GraphRuntime:
         return value if isinstance(value, AgentState) else AgentState.model_validate(value)
 
     def reset_threads(self, ticket_ids: list[int]) -> None:
-        """Clear checkpoint rows for an explicit set of local demo tickets."""
+        """Clear checkpoint rows for an explicit set of local mock tickets."""
         if not ticket_ids:
             return
         marks = ",".join("?" for _ in ticket_ids)

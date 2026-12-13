@@ -59,6 +59,7 @@ class Order(BaseModel):
     exchange_original_packaging: bool | None = None
     item_unused: bool | None = None
     original_packaging: bool | None = None
+    return_received: bool | None = None
     gift_order: bool = False
     promotion_eligible: bool | None = None
     promotion_applied: bool | None = None
@@ -87,7 +88,10 @@ class Evidence(BaseModel):
 
 class Decision(BaseModel):
     resolution: Resolution
-    confidence: float = Field(ge=0, le=1)
+    confidence: float = Field(
+        ge=0, le=1,
+        description="Model-reported diagnostic only; never used as a safety or authorization signal.",
+    )
     evidence_refs: list[str] = Field(default_factory=list)
     policy_rules: list[str] = Field(default_factory=list)
     rationale: str = ""

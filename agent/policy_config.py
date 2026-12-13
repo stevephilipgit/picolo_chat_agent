@@ -11,6 +11,12 @@ EXCHANGE_WINDOW_DAYS = 30
 CUSTOMS_ESCALATION_DAYS = 14
 DUPLICATE_CHARGE_COUNT = 2
 HIGH_VALUE_CENTS = AUTO_APPROVAL_CAP_CENTS
+FAQ_MIN_KEYWORD_OVERLAP = 1
+SHIPMENT_INTENT_EXACT = frozenset({
+    "where_is_order", "shipping_issue", "refund", "replace", "reship",
+    "delivery_dispute", "porch_theft", "international_shipping",
+})
+SHIPMENT_INTENT_PREFIXES = ("shipment_", "shipping_")
 TRACKING_IN_TRANSIT = "in_transit"
 TRACKING_DELIVERED = "delivered"
 TRACKING_STUCK = "stuck"

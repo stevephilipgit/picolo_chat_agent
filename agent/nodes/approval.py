@@ -5,7 +5,7 @@ from langgraph.types import interrupt
 
 from agent.nodes.common import audited
 from agent.nodes.investigate import investigate
-from agent.nodes.policy import policy
+from agent.nodes.policy import policy, _shipping_address_confirmed
 from agent.nodes.identity import identity_check
 from agent.nodes.guardrail import guardrail
 from agent.nodes.services import NodeServices
@@ -83,7 +83,7 @@ def revalidate_approval(state: AgentState, services: NodeServices, now: datetime
             recommended_action="Review the refreshed order and tracking evidence before taking action.",
         )
     refreshed = refreshed.model_copy(update={"decision": decision})
-    guardrail_update = guardrail(refreshed, services.confidence_threshold)
+    guardrail_update = guardrail(refreshed)
     final_guardrail = guardrail_update["guardrail"]
     if changed or current_resolution != expected_resolution:
         final_guardrail = GuardrailResult(
@@ -148,7 +148,9 @@ def _state_fingerprint(state: AgentState) -> tuple[Any, ...]:
         order_id,
         order.get("financial_status"),
         order.get("total_price_cents", order.get("total_price")),
+        order.get("return_received"),
         order.get("fulfillment_status"),
+        _shipping_address_confirmed(state.ticket.raw),
         state.identity.verified if state.identity else None,
         tracking.get("status") if isinstance(tracking, dict) else None,
         latest_event,

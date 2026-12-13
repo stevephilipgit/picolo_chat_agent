@@ -21,7 +21,7 @@ flowchart TD
     Investigate --> Identity1[identity check with fetched order]
     Identity1 --> Policy[deterministic policy engine]
     Policy --> Decide[decide: constrained to policy outcome or escalation]
-    Decide --> Guardrail[guardrail: identity, amount, confidence, approval]
+    Decide --> Guardrail[guardrail: identity, amount, policy risk, approval]
 
     Guardrail -->|safe automatic action| Act[act through write tools]
     Guardrail -->|escalate| Escalate[escalate ticket with summary and recommendation]
@@ -119,7 +119,7 @@ rules. Rule thresholds live in `agent/policy_config.py`; numbered IDs are
 cross-checked against the Markdown policy files.
 
 The decision model can keep the policy result or escalate. The guardrail
-checks identity, risk, amount caps, confidence, and whether the policy permits
+checks identity, policy risk, amount caps, and whether the policy permits
 an automatic action. Approval resumes re-fetch evidence and revalidate policy
 before any write. Every graph node adds an audit record with summaries,
 latency, model/usage where applicable, branch, rule IDs, and errors.

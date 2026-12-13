@@ -22,6 +22,8 @@ class PolicyEvidence(BaseModel):
     refunded_amount_cents: int | None = None
     item_unused: bool | None = None
     original_packaging: bool | None = None
+    shipping_address_confirmed: bool | None = None
+    return_received: bool | None = None
     past_refund_count: int = 0
     prior_same_issue_contacts: int = 0
     requested_refund_cents: int | None = None
@@ -37,6 +39,7 @@ class PolicyEvidence(BaseModel):
     subscription_active: bool | None = None
     vip_tier: str | None = None
     product_faq_supported: bool = False
+    product_faq_answer: str | None = None
     required_unknowns: list[str] = Field(default_factory=list)
     conflicts: list[str] = Field(default_factory=list)
 
@@ -108,8 +111,8 @@ def _special_requests(e: PolicyEvidence, c: Classification) -> PolicyResult | No
             return _result(Resolution.reply_only, "PROM-2", "The verified promotion was not applied; explain the documented next step.")
         return _result(Resolution.escalate, "PROM-3", "Promotion eligibility or charge status is not verified.")
     if "product_question" in intents:
-        if e.product_faq_supported:
-            return _result(Resolution.reply_only, "FAQ-1", "The answer is supported by the approved product FAQ.")
+        if e.product_faq_supported and e.product_faq_answer:
+            return _result(Resolution.reply_only, "FAQ-1", e.product_faq_answer)
         return _result(Resolution.escalate, "FAQ-2", "The approved product FAQ does not support an answer.")
     if "vip_request" in intents:
         if (e.vip_tier or "").lower() not in {"vip", "gold", "platinum"}:
@@ -148,9 +151,19 @@ def _unknown(e: PolicyEvidence, c: Classification) -> PolicyResult | None:
     return None
 
 
-def _shipment(e: PolicyEvidence) -> PolicyResult | None:
+def has_shipment_intent(classification: Classification) -> bool:
+    """Require an explicit shipping-related request before applying shipment remedies."""
+    return any(
+        intent in config.SHIPMENT_INTENT_EXACT
+        or any(intent.startswith(prefix) for prefix in config.SHIPMENT_INTENT_PREFIXES)
+        for intent in classification.intents
+    )
+
+
+def _shipment(e: PolicyEvidence, c: Classification) -> PolicyResult | None:
     status, days = e.tracking_status, e.days_since_scan
-    if status is None:
+    intents = set(c.intents)
+    if status is None or not has_shipment_intent(c):
         return None
     if status == config.TRACKING_DELIVERED_DISPUTED:
         return _result(Resolution.escalate, "SHIP-6", "Delivery is disputed and needs review.", risks=["delivery_dispute"])
@@ -165,18 +178,33 @@ def _shipment(e: PolicyEvidence) -> PolicyResult | None:
         # return/refund/item-issue rules using days_since_delivery instead.
         return None
     if status == config.TRACKING_RETURNED_TO_SENDER:
-        return _result(Resolution.reship, "SHIP-7", "Confirm the address before reshipping a returned parcel.",
-                       risks=["address_confirmation_required"])
-    if status == config.TRACKING_LOST or (days is not None and days >= config.LOST_SCAN_DAYS):
-        if e.order_total_cents > config.AUTO_APPROVAL_CAP_CENTS:
-            return _result(Resolution.escalate, "SHIP-4", "Lost shipment exceeds the automatic approval cap.", risks=["high_value"])
-        return _result(Resolution.refund, "SHIP-3",
-                       f"No carrier scan for at least {config.LOST_SCAN_DAYS} days; treat the parcel as lost.", auto=True)
-    if status == config.TRACKING_STUCK or (days is not None and days >= config.STUCK_SCAN_DAYS):
-        if e.order_total_cents > config.AUTO_APPROVAL_CAP_CENTS:
-            return _result(Resolution.escalate, "SHIP-4", "Stuck shipment exceeds the automatic approval cap.", risks=["high_value"])
-        return _result(Resolution.replace, ["SHIP-1", "SHIP-2"],
-                       f"No new carrier scan for at least {config.STUCK_SCAN_DAYS} days.", auto=True)
+        if "reship" not in intents:
+            return _result(Resolution.reply_only, "SHIP-7", "The parcel was returned. Ask whether the customer wants it reshipped and confirm the shipping address first.",
+                           risks=["reship_and_address_confirmation_required"])
+        if e.shipping_address_confirmed is not True:
+            return _result(Resolution.reply_only, "SHIP-7", "Confirm the shipping address with the customer before reshipping.",
+                           risks=["address_confirmation_required"])
+        if e.order_total_cents is not None and e.order_total_cents > config.AUTO_APPROVAL_CAP_CENTS:
+            return _result(Resolution.escalate, "SHIP-4", "Returned shipment exceeds the automatic approval cap.", risks=["high_value"])
+        return _result(Resolution.reship, "SHIP-7", "The customer confirmed the shipping address for reshipment.", auto=True)
+    lost = status == config.TRACKING_LOST or (days is not None and days >= config.LOST_SCAN_DAYS)
+    stuck = status == config.TRACKING_STUCK or (days is not None and days >= config.STUCK_SCAN_DAYS)
+    if lost or stuck:
+        if "replace" in intents:
+            if e.shipping_address_confirmed is not True:
+                return _result(Resolution.reply_only, "SHIP-2", "Confirm the shipping address with the customer before creating a replacement.",
+                               risks=["address_confirmation_required"])
+            if e.order_total_cents is not None and e.order_total_cents > config.AUTO_APPROVAL_CAP_CENTS:
+                return _result(Resolution.escalate, "SHIP-4", "Shipment replacement exceeds the automatic approval cap.", risks=["high_value"])
+            return _result(Resolution.replace, ["SHIP-1", "SHIP-2"],
+                           "The customer requested a replacement and confirmed the shipping address.", auto=True)
+        if lost and "refund" in intents:
+            if e.order_total_cents is not None and e.order_total_cents > config.AUTO_APPROVAL_CAP_CENTS:
+                return _result(Resolution.escalate, "SHIP-4", "Lost shipment refund exceeds the automatic approval cap.", risks=["high_value"])
+            return _result(Resolution.refund, "SHIP-3",
+                           f"The customer requested a refund for a parcel with no carrier scan for at least {config.LOST_SCAN_DAYS} days.", auto=True)
+        return _result(Resolution.reply_only, "SHIP-5",
+                       "Share the verified shipment status and ask the customer which remedy they want; no commerce action was requested.")
     if status == config.TRACKING_IN_TRANSIT and days is not None:
         return _result(Resolution.reply_only, "SHIP-5", "The parcel has a recent carrier scan and remains in transit.")
     return None
@@ -212,6 +240,12 @@ def _refund(e: PolicyEvidence) -> PolicyResult | None:
     if e.days_since_delivery > config.RETURN_WINDOW_DAYS:
         return _result(Resolution.reply_only, ["REF-6", "RET-1"],
                        f"The request is outside the {config.RETURN_WINDOW_DAYS}-day refund window.")
+    if e.return_received is not True:
+        if e.return_received is False:
+            return _result(Resolution.reply_only, "REF-8", "The item has not been received as a return; explain that a refund can be reviewed after the return arrives.",
+                           risks=["return_not_received"])
+        return _result(Resolution.escalate, "REF-8", "Return receipt is unverified; a specialist must verify the return before any refund.",
+                       risks=["return_receipt_unverified"])
     if e.order_total_cents > config.AUTO_APPROVAL_CAP_CENTS:
         return _result(Resolution.escalate, ["ESC-1", "REF-2"], "Refund value exceeds the automatic approval cap.",
                        risks=["high_value"])
@@ -280,7 +314,7 @@ def evaluate_policy(evidence: PolicyEvidence, classification: Classification, *,
     special = _special_requests(evidence, classification)
     if special is not None:
         return special
-    for outcome in (_shipment_status_inquiry(evidence, classification), _shipment(evidence),
+    for outcome in (_shipment_status_inquiry(evidence, classification), _shipment(evidence, classification),
                     _fulfillment(evidence, classification),
                     _exchange(evidence, classification),
                     _item_issue(evidence, classification),

@@ -192,7 +192,7 @@ for batches of five and the Groq quota-header command.
 | Rule ID exposure | May cite policy rule IDs (e.g. `SHIP-2`) | Blocked by linter regex `\b[A-Z]{2,4}-\d+\b` |
 | Internal notes | May include `internal`, `confidential` markers | Blocked by pattern matching |
 | Empathy/style | LLM-drafted, variable quality | Deterministic template replies |
-| Decision confidence | LLM-provided confidence score | Not applicable (deterministic policy) |
+| Decision confidence | LLM-provided confidence score | Diagnostic only; it is not calibrated and never gates an action |
 
 See ARCHITECTURE.md for the system architecture and Mermaid diagrams. Keep its component descriptions and diagrams synchronized with future architectural changes.
 
@@ -224,18 +224,19 @@ Money is stored and evaluated as integer cents. Thresholds live in agent/policy_
 | Rule ID | Condition | Outcome |
 |---|---|---|
 | SHIP-1 | No carrier scan for 7 or more days | Treat shipment as stuck |
-| SHIP-2 | Stuck shipment at or below the $100 cap | Recommend replacement |
-| SHIP-3 | No scan for 14 or more days and order at or below cap | Recommend refund |
+| SHIP-2 | Stuck shipment; replacement explicitly requested and current address confirmed after a support prompt | Replace under cap; otherwise ask for confirmation or escalate |
+| SHIP-3 | No scan for 14 or more days; customer explicitly requests refund; order at or below cap | Recommend refund |
 | SHIP-4 | Stuck/lost order above $100 | Escalate |
 | SHIP-5 | In-transit scan within 7 days | Reply with tracking update |
 | SHIP-6 | Customer disputes delivered status | Escalate |
-| SHIP-7 | Returned to sender | Confirm address, then reship |
+| SHIP-7 | Returned to sender; reship explicitly requested and current address confirmed after a support prompt | Reship under cap; otherwise ask for confirmation or escalate |
 | REF-1 | Customer identity is unverified | Escalate |
 | REF-2 | Automatic refund cap is $100 | Refunds above cap are not auto-approvable |
 | REF-3 | Order is already refunded | Reply only; escalate for repeated contacts or amount mismatch |
 | REF-4 | Customer has 3 or more past refunds | Escalate |
-| REF-5 | Delivered refund request within 30 days and under cap | Recommend refund |
+| REF-5 | Delivered refund request within 30 days, return received, and under cap | Recommend refund |
 | REF-6 | Refund request is more than 30 days after delivery | Decline with explanation |
+| REF-8 | Delivered order return not received or receipt not verified | No refund write; explain next step or escalate for verification |
 | RET-1 | Return is requested outside 30 days | Decline standard return |
 | RET-2 | Item is used or missing original packaging | Decline standard return |
 | RET-3 | Return otherwise qualifies | Customer pays shipping unless defective/wrong |

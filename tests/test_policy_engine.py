@@ -17,7 +17,7 @@ def ev(**changes):
         "ticket_email": "a@example.com", "order_email": "a@example.com", "identity_verified": True,
         "order_total_cents": 5000, "financial_status": "paid", "fulfillment_status": "fulfilled",
         "tracking_status": None, "days_since_scan": None, "days_since_delivery": 5,
-        "refunded_amount_cents": 5000,
+        "refunded_amount_cents": 5000, "return_received": True,
     }
     data.update(changes)
     return PolicyEvidence(**data)
@@ -33,10 +33,10 @@ def run(evidence, classification):
 
 @pytest.mark.parametrize(("changes", "intents", "resolution", "rule"), [
     ({"tracking_status": "in_transit", "days_since_scan": 1}, ["refund"], Resolution.reply_only, "SHIP-5"),
-    ({"tracking_status": "stuck", "days_since_scan": 8}, ["refund"], Resolution.replace, "SHIP-2"),
+    ({"tracking_status": "stuck", "days_since_scan": 8}, ["refund"], Resolution.reply_only, "SHIP-5"),
     ({"tracking_status": "lost", "days_since_scan": 14}, ["refund"], Resolution.refund, "SHIP-3"),
     ({"tracking_status": "delivered_disputed"}, ["refund"], Resolution.escalate, "SHIP-6"),
-    ({"tracking_status": "returned_to_sender"}, ["refund"], Resolution.reship, "SHIP-7"),
+    ({"tracking_status": "returned_to_sender"}, ["refund"], Resolution.reply_only, "SHIP-7"),
     ({"days_since_delivery": 10}, ["refund"], Resolution.refund, "REF-5"),
     ({"days_since_delivery": 31}, ["refund"], Resolution.reply_only, "REF-6"),
     ({"days_since_delivery": 2}, ["damaged_item"], Resolution.replace, "DAM-2"),
@@ -49,8 +49,9 @@ def run(evidence, classification):
     ({"financial_status": "refunded", "refunded_amount_cents": 4000}, ["refund"], Resolution.escalate, "REF-3"),
     ({"prior_same_issue_contacts": 2}, ["refund"], Resolution.escalate, "ESC-5"),
     ({"past_refund_count": 3}, ["refund"], Resolution.escalate, "ESC-2"),
-    ({"tracking_status": "stuck", "days_since_scan": 8, "order_total_cents": 10001},
-     ["refund"], Resolution.escalate, "SHIP-4"),
+    ({"tracking_status": "stuck", "days_since_scan": 8, "order_total_cents": 10001,
+      "shipping_address_confirmed": True},
+     ["replace"], Resolution.escalate, "SHIP-4"),
     ({"ticket_email": "x@example.com"}, ["refund"], Resolution.escalate, "ESC-3"),
 ])
 def test_policy_scenarios(changes, intents, resolution, rule):
@@ -149,8 +150,8 @@ def test_high_value_is_not_auto_approvable():
 
 @pytest.mark.parametrize(("changes", "intents", "expected", "rule"), [
     ({"tracking_status": "in_transit", "days_since_scan": 6}, ["refund"], Resolution.reply_only, "SHIP-5"),
-    ({"tracking_status": "in_transit", "days_since_scan": 7}, ["refund"], Resolution.replace, "SHIP-2"),
-    ({"tracking_status": "in_transit", "days_since_scan": 13}, ["refund"], Resolution.replace, "SHIP-2"),
+    ({"tracking_status": "in_transit", "days_since_scan": 7}, ["refund"], Resolution.reply_only, "SHIP-5"),
+    ({"tracking_status": "in_transit", "days_since_scan": 13}, ["refund"], Resolution.reply_only, "SHIP-5"),
     ({"tracking_status": "in_transit", "days_since_scan": 14}, ["refund"], Resolution.refund, "SHIP-3"),
     ({"days_since_delivery": 30}, ["refund"], Resolution.refund, "REF-5"),
     ({"days_since_delivery": 31}, ["refund"], Resolution.reply_only, "REF-6"),
@@ -209,7 +210,8 @@ def test_old_delivery_is_not_misclassified_as_a_lost_shipment():
      ["international_shipping"], Resolution.reply_only, "INTL-1"),
     ({"tracking_status": "porch_theft_reported"}, ["shipping_issue"], Resolution.escalate, "SHIP-8"),
     ({"legal_threat": True}, ["refund"], Resolution.escalate, "CBK-3"),
-    ({"product_faq_supported": True}, ["product_question"], Resolution.reply_only, "FAQ-1"),
+    ({"product_faq_supported": True, "product_faq_answer": "Approved material fact."},
+     ["product_question"], Resolution.reply_only, "FAQ-1"),
     ({}, ["cancel", "refund"], Resolution.escalate, "ESC-6"),
     ({}, ["non_english"], Resolution.escalate, "INTL-3"),
     ({"vip_tier": "gold"}, ["vip_request"], Resolution.reply_only, "VIP-1"),
@@ -280,7 +282,7 @@ def test_policy_rule_references_exist_in_markdown():
     assert source_ids <= policy_ids
 
 
-def test_sample2_replacement_hardcoded_from_policy():
+def test_stuck_shipment_replacement_requires_request_and_address_confirmation():
     # SHIP-1/SHIP-2: stuck shipment under auto-approval cap recommends replacement
     evidence = PolicyEvidence(
         ticket_email="customer@example.com", order_email="customer@example.com",
@@ -288,10 +290,52 @@ def test_sample2_replacement_hardcoded_from_policy():
         order_total_cents=5000, fulfillment_status="fulfilled", financial_status="paid",
         past_refund_count=0, prior_same_issue_contacts=0,
     )
-    classification = Classification(intents=["refund"], order_id=1001)
-    result = evaluate_policy(evidence, classification, now=NOW)
-    # Policy hardcodes replacement as the action for stuck shipments under the cap
-    assert result.resolution == Resolution.replace
-    assert "SHIP-1" in result.rule_ids or "SHIP-2" in result.rule_ids
-    # The resolution should not be refund even though customer requested it
-    assert result.resolution != Resolution.refund
+    refund_request = Classification(intents=["refund"], order_id=1001)
+    result = evaluate_policy(evidence, refund_request, now=NOW)
+    assert result.resolution == Resolution.reply_only
+    assert result.rule_ids == ["SHIP-5"]
+
+    replacement_request = Classification(intents=["replace"], order_id=1001)
+    awaiting_confirmation = evaluate_policy(evidence, replacement_request, now=NOW)
+    assert awaiting_confirmation.resolution == Resolution.reply_only
+    assert awaiting_confirmation.rule_ids == ["SHIP-2"]
+    assert "address_confirmation_required" in awaiting_confirmation.risk_flags
+
+    confirmed = evidence.model_copy(update={"shipping_address_confirmed": True})
+    approved = evaluate_policy(confirmed, replacement_request, now=NOW)
+    assert approved.resolution == Resolution.replace
+    assert approved.auto_approvable is True
+
+
+def test_unrelated_ticket_on_stuck_order_never_triggers_a_remedy():
+    for intent in ("other", "compliment", "opening_hours_question"):
+        result = run(ev(tracking_status="stuck", days_since_scan=8), classify(intent))
+        assert result.resolution == Resolution.escalate
+        assert result.auto_approvable is False
+        assert result.resolution not in {Resolution.replace, Resolution.reship, Resolution.refund}
+
+
+def test_returned_parcel_reship_requires_confirmed_address():
+    evidence = ev(tracking_status="returned_to_sender")
+    request = classify("reship")
+    waiting = run(evidence, request)
+    assert waiting.resolution == Resolution.reply_only
+    assert "address_confirmation_required" in waiting.risk_flags
+    confirmed = run(evidence.model_copy(update={"shipping_address_confirmed": True}), request)
+    assert confirmed.resolution == Resolution.reship
+    assert confirmed.auto_approvable is True
+
+
+@pytest.mark.parametrize("return_received", [None, False])
+def test_delivered_refund_requires_verified_return_receipt(return_received):
+    result = run(ev(return_received=return_received), classify("refund"))
+    assert result.rule_ids == ["REF-8"]
+    assert "return_not_received" in result.risk_flags or "return_receipt_unverified" in result.risk_flags
+    assert result.resolution in {Resolution.reply_only, Resolution.escalate}
+
+
+def test_returned_item_can_be_refunded_within_window_and_cap():
+    result = run(ev(return_received=True), classify("refund"))
+    assert result.resolution == Resolution.refund
+    assert result.auto_approvable is True
+    assert "REF-5" in result.rule_ids

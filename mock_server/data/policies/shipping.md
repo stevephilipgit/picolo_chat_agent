@@ -1,11 +1,11 @@
 # Shipping policy
 - **SHIP-1**: A shipment is stuck after 7 or more days without a new carrier scan.
-- **SHIP-2**: For a stuck parcel, support may offer one replacement or reship after confirming the shipping address.
-- **SHIP-3**: A parcel with no carrier scan for 14 days is treated as lost; orders up to $100 may receive an automatic refund or replacement.
+- **SHIP-2**: A stuck parcel may be replaced only when the customer explicitly requests a replacement and confirms the current shipping address after support asks them to verify it. A missing or ambiguous confirmation means no replacement write.
+- **SHIP-3**: A parcel with no carrier scan for 14 days is treated as lost. An automatic refund is allowed only when the customer explicitly requests a refund and the order is at or below $100. A replacement requires an explicit request and confirmed shipping address under SHIP-2.
 - **SHIP-4**: Orders above $100 with a stuck or lost parcel require a human review.
 - **SHIP-5**: An in-transit shipment with a carrier scan in the last 7 days should receive a tracking update; it is not eligible for a lost-parcel remedy.
 - **SHIP-6**: A delivered shipment disputed by the customer requires human review of delivery evidence.
-- **SHIP-7**: A parcel returned to sender may be reshipped after the address is confirmed; otherwise escalate for address review.
+- **SHIP-7**: A parcel returned to sender may be reshipped only when the customer explicitly requests reshipment and confirms the current shipping address after support asks them to verify it. A missing or ambiguous confirmation means no reshipment write.
 - **SHIP-8**: A reported porch theft requires human review of delivery evidence.
 - **SHIP-9**: For a verified status inquiry on an unfulfilled order with processing or label-created status, report that it is being prepared and that no carrier movement or delivery estimate is available yet. Do not promise a ship or delivery date.
 - **SHIP-10**: A status-only inquiry does not authorize a refund, replacement, or reshipment. Explain the latest verified carrier status and take no commerce action unless the customer asks for a remedy; delivery disputes, theft reports, and critical customs delays still require human review.
