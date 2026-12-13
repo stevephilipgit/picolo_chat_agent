@@ -75,7 +75,7 @@
     try {
       const response = await request('/tickets');
       const tickets = Array.isArray(response) ? response : (response.tickets || []);
-      const demos = Array.isArray(response) ? [] : (response.demo_tickets || []);
+      const scenarios = Array.isArray(response) ? [] : (response.scenario_tickets || []);
       select.replaceChildren();
       select.append(el('option', '', 'Choose a seeded ticket'));
       const seededGroup = el('optgroup');
@@ -86,17 +86,17 @@
         seededGroup.append(option);
       }
       select.append(seededGroup);
-      if (demos.length) {
-        const demoGroup = el('optgroup');
-        demoGroup.label = 'Load demo tickets';
-        for (const ticket of demos) {
-          const option = el('option', '', `${ticket.id} · ${ticket.subject || 'Demo ticket'}`);
+      if (scenarios.length) {
+        const scenarioGroup = el('optgroup');
+        scenarioGroup.label = 'Prepared scenarios';
+        for (const ticket of scenarios) {
+          const option = el('option', '', `${ticket.id} · ${ticket.subject || 'Prepared scenario'}`);
           option.value = String(ticket.id);
-          demoGroup.append(option);
+          scenarioGroup.append(option);
         }
-        select.append(demoGroup);
+        select.append(scenarioGroup);
       }
-      if (!tickets.length && !demos.length) select.append(el('option', '', 'No tickets available'));
+      if (!tickets.length && !scenarios.length) select.append(el('option', '', 'No tickets available'));
     } catch (error) {
       select.replaceChildren(el('option', '', 'Ticket list unavailable'));
       showError(errorBanner, error.message);
@@ -121,11 +121,11 @@
     clearError(errorBanner);
   }
 
-  async function resetDemo() {
+  async function resetSandbox() {
     clearError(errorBanner);
     if (!window.confirm('Clear all local conversations, approvals, runs, mock orders and call history?')) return;
     try {
-      await request('/demo/reset', { method: 'POST' });
+      await request('/sandbox/reset', { method: 'POST' });
       for (const key of Object.keys(localStorage)) {
         if (key === 'picolo_active_conversation' || key.startsWith('picolo_conversation_token_')) localStorage.removeItem(key);
       }
@@ -357,7 +357,7 @@
     if (button.dataset.page === 'scorecard') loadScorecard();
   }));
   runButton.addEventListener('click', runTicket);
-  $('#resetBtn').addEventListener('click', resetDemo);
+  $('#resetBtn').addEventListener('click', resetSandbox);
   $('#refreshApprovals').addEventListener('click', loadApprovals);
   $('#refreshScorecard').addEventListener('click', loadScorecard);
   loadStatus();

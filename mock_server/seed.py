@@ -100,35 +100,35 @@ def seed_database(path: str | None = None) -> None:
                           "created_at": now.isoformat()}],
         }
         db.execute("INSERT INTO tickets VALUES (?, ?, ?)", (5020, 20, json.dumps(sample_two)))
-        # A deterministic over-cap demo request. The scripted FakeLLM selects
-        # cancel; CAN-1 is not auto-approvable, so the graph pauses for a person.
-        demo_order = {
+        # Prepared scenario for an unfulfilled high-value cancellation.
+        scenario_order = {
             "id": 1099, "customer_id": 1, "email": customers[0]["email"],
             "created_at": now.isoformat(), "total_price_cents": 14500,
             "currency": "USD", "financial_status": "paid",
             "fulfillment_status": "unfulfilled", "tracking_number": "MOCK1099",
             "tracking_status": "label_created",
         }
-        db.execute("INSERT INTO orders VALUES (?, ?, ?)", (1099, 1, json.dumps(demo_order)))
-        demo_tracking = {"tracking_number": "MOCK1099", "status": "label_created", "events": [
+        db.execute("INSERT INTO orders VALUES (?, ?, ?)", (1099, 1, json.dumps(scenario_order)))
+        scenario_tracking = {"tracking_number": "MOCK1099", "status": "label_created", "events": [
             {"status": "label_created", "timestamp": now.isoformat()},
         ]}
-        db.execute("INSERT INTO tracking VALUES (?, ?)", ("MOCK1099", json.dumps(demo_tracking)))
-        demo_ticket = {
+        db.execute("INSERT INTO tracking VALUES (?, ?)", ("MOCK1099", json.dumps(scenario_tracking)))
+        scenario_ticket = {
             "id": 5901, "customer_id": 1, "email": customers[0]["email"], "order_id": 1099,
-            "subject": "Demo approval: cancel high-value unfulfilled order",
-            "status": "open", "is_demo": True,
+            "subject": "Prepared scenario: cancel high-value unfulfilled order",
+            "status": "open", "is_scenario": True,
             "messages": [{"from": "customer", "body": "Please cancel this unfulfilled order."}],
         }
-        db.execute("INSERT INTO tickets VALUES (?, ?, ?)", (5901, 1, json.dumps(demo_ticket)))
+        db.execute("INSERT INTO tickets VALUES (?, ?, ?)", (5901, 1, json.dumps(scenario_ticket)))
 
-        # Prepared customer-demo records: capped refund and identity mismatch.
+        # Prepared customer scenarios: capped refund and identity mismatch.
         for order_id, customer_id, age_days, amount in ((1100, 2, 3, 5000), (1101, 3, 2, 4500)):
             order = {"id": order_id, "customer_id": customer_id,
                      "email": customers[customer_id - 1]["email"],
                      "created_at": (now - timedelta(days=age_days)).isoformat(),
                      "total_price_cents": amount, "currency": "USD", "financial_status": "paid",
                      "fulfillment_status": "fulfilled", "tracking_number": f"MOCK{order_id}",
+                     "return_received": order_id == 1100,
                      "tracking_status": "delivered"}
             db.execute("INSERT INTO orders VALUES (?, ?, ?)", (order_id, customer_id, json.dumps(order)))
             db.execute("INSERT INTO tracking VALUES (?, ?)", (f"MOCK{order_id}", json.dumps({
@@ -136,13 +136,13 @@ def seed_database(path: str | None = None) -> None:
                     "status": "delivered", "message": "Delivered",
                     "timestamp": (now - timedelta(days=1)).isoformat()}]})))
         for ticket_id, customer_id, order_id, email, subject, body in [
-            (5902, 2, 1100, customers[1]["email"], "Demo automatic capped refund",
-             "My order was delivered two days ago. I would like a refund."),
-            (5903, 3, 1101, "unverified-demo@example.com", "Demo identity mismatch escalation",
+            (5902, 2, 1100, customers[1]["email"], "Prepared capped refund after returned item",
+             "The return for my delivered order arrived two days ago. I would like a refund."),
+            (5903, 3, 1101, "unverified-scenario@example.com", "Prepared identity mismatch escalation",
              "I want a refund for this order."),
         ]:
             ticket = {"id": ticket_id, "customer_id": customer_id, "email": email,
-                      "order_id": order_id, "subject": subject, "status": "open", "is_demo": True,
+                      "order_id": order_id, "subject": subject, "status": "open", "is_scenario": True,
                       "messages": [{"from": "customer", "body": body}]}
             db.execute("INSERT INTO tickets VALUES (?, ?, ?)", (ticket_id, customer_id, json.dumps(ticket)))
         for ticket_id, customer_id, order_id, email, subject in [

@@ -39,7 +39,7 @@ class CheckoutPayload(BaseModel):
 
 
 @router.post("/orders")
-def create_demo_order(payload: CheckoutPayload, idempotency_key: str = Header(alias="idempotency-key")):
+def create_order(payload: CheckoutPayload, idempotency_key: str = Header(alias="idempotency-key")):
     if not 8 <= len(idempotency_key) <= 128:
         raise HTTPException(400, "A valid checkout request ID is required.")
     key = f"checkout:{idempotency_key}"
@@ -60,7 +60,7 @@ def create_demo_order(payload: CheckoutPayload, idempotency_key: str = Header(al
                           "image": product["image"]})
         total = sum(item["quantity"] * item["price_cents"] for item in items)
         if total > 200_000:
-            raise HTTPException(400, "Demo orders are limited to $2,000.")
+            raise HTTPException(400, "Orders are limited to $2,000.")
 
         customer_row = next((row for row in db.execute("SELECT id, data FROM customers").fetchall()
                              if json.loads(row["data"])["email"].casefold() == payload.email), None)
@@ -79,14 +79,14 @@ def create_demo_order(payload: CheckoutPayload, idempotency_key: str = Header(al
         order = {"id": order_id, "customer_id": customer_id, "email": payload.email,
                  "created_at": created_at, "total_price_cents": total, "currency": "USD",
                  "financial_status": "paid", "payment_status": "simulated",
-                 "fulfillment_status": "unfulfilled", "tracking_number": f"DEMO{order_id}",
+                 "fulfillment_status": "unfulfilled", "tracking_number": f"MOCK{order_id}",
                  "tracking_status": "processing", "line_items": items}
         db.execute("INSERT INTO orders(id, customer_id, data) VALUES (?, ?, ?)",
                    (order_id, customer_id, json.dumps(order)))
         db.execute("INSERT INTO tracking(tracking_number, data) VALUES (?, ?)",
                    (order["tracking_number"], json.dumps({"tracking_number": order["tracking_number"],
                     "status": "processing", "events": [{"status": "order_placed",
-                    "message": "Your demo order was placed.", "timestamp": created_at}]})))
+                    "message": "Your order was placed.", "timestamp": created_at}]})))
         result = {"customer": customer, "order": order, "payment": "simulated; no payment was collected"}
         db.execute("INSERT INTO idempotency(key, response) VALUES (?, ?)", (key, json.dumps(result)))
         return result

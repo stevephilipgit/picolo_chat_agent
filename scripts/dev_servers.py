@@ -61,10 +61,10 @@ def run_servers(*, read_dotenv: bool = True) -> int:
     os.environ.setdefault("LLM_MODE", "live")
     os.environ.setdefault("OPERATOR_TOKEN", "picolo-local-operator")
     os.environ.setdefault("APPROVAL_TOKEN", "picolo-local-approval")
-    os.environ.setdefault("OPERATOR_NAME", "Demo Support")
-    os.environ.setdefault("APPROVER_NAME", "Demo Approver")
-    os.environ.setdefault("AGENT_DATABASE_PATH", "agent_data/customer_demo.db")
-    os.environ.setdefault("DATABASE_PATH", "data/customer_demo.db")
+    os.environ.setdefault("OPERATOR_NAME", "Support Team")
+    os.environ.setdefault("APPROVER_NAME", "Support Approver")
+    os.environ.setdefault("AGENT_DATABASE_PATH", "agent_data/customer_sandbox.db")
+    os.environ.setdefault("DATABASE_PATH", "data/customer_sandbox.db")
     commands = [
         [sys.executable, "-m", "uvicorn", "mock_server.main:app", "--host", "127.0.0.1", "--port", "8000"],
         [sys.executable, "-m", "uvicorn", "agent.api:app", "--host", "127.0.0.1", "--port", "8081"],

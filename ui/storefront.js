@@ -118,7 +118,7 @@
           items: state.cart.map(item => ({ product_id: item.product.id, quantity: item.quantity })) }) }, null);
       state.placedOrder = result.order; state.cart = []; state.checkoutRequestId = null; renderCart();
       $('#checkoutForm').classList.add('hidden'); $('#checkoutResult').classList.remove('hidden');
-      $('#placedOrderTitle').textContent = `Demo order #${result.order.id} placed`;
+      $('#placedOrderTitle').textContent = `Order #${result.order.id} placed`;
       $('#placedOrderDetail').textContent = `${money(result.order.total_price_cents)} · payment simulated · ${result.order.line_items.map(item => `${item.name} × ${item.quantity}`).join(', ')}`;
       $('#bagCount').textContent = '0';
     } catch (error) { $('#checkoutError').textContent = error.message; }

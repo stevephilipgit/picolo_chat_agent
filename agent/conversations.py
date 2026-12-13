@@ -207,7 +207,7 @@ class ConversationStore:
                 issued[row[0]] = token
         return issued
 
-    def reset_demo(self, ticket_ids: list[int]) -> None:
+    def reset_scenarios(self, ticket_ids: list[int]) -> None:
         if not ticket_ids:
             return
         marks = ",".join("?" for _ in ticket_ids)
@@ -234,7 +234,7 @@ class ConversationStore:
             db.execute("DELETE FROM conversation_messages")
             db.execute("DELETE FROM conversations")
 
-    def demo_thread_ids(self, ticket_ids: list[int]) -> list[str]:
+    def scenario_thread_ids(self, ticket_ids: list[int]) -> list[str]:
         if not ticket_ids:
             return []
         marks = ",".join("?" for _ in ticket_ids)

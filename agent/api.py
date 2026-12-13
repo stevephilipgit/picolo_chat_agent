@@ -18,14 +18,10 @@ from starlette.concurrency import run_in_threadpool
 from agent.approvals import ApprovalConflict, ApprovalNotFound
 from agent.conversations import ConversationConflict, ConversationNotFound, ConversationStore
 from agent.graph import GraphRuntime
-from agent.llm import FakeLLM
 from agent.runs import RunStore
 
 ROOT = Path(__file__).resolve().parents[1]
 MAX_BODY = 64 * 1024
-DEMO_IDS = (5901, 5902, 5903)
-
-
 class ProcessRequest(BaseModel):
     model_config = ConfigDict(extra="allow")
     id: int
@@ -35,11 +31,11 @@ class ConversationCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     email: str | None = Field(default=None, max_length=254)
     order_id: int | None = None
-    demo_ticket_id: int | None = None
+    scenario_ticket_id: int | None = None
 
     @model_validator(mode="after")
-    def require_guest_identity_or_demo(self):
-        if self.demo_ticket_id is None and (not self.email or self.order_id is None):
+    def require_guest_identity_or_scenario(self):
+        if self.scenario_ticket_id is None and (not self.email or self.order_id is None):
             raise ValueError("Provide an email and order number to start a guest conversation.")
         if self.email and "@" not in self.email:
             raise ValueError("Enter a valid email address.")
@@ -69,54 +65,6 @@ class CheckoutRequest(BaseModel):
     customer_name: str = Field(min_length=1, max_length=100)
     email: str = Field(min_length=3, max_length=254)
     items: list[CheckoutItemRequest] = Field(min_length=1, max_length=10)
-
-
-def _demo_llm(ticket_id: int, reply_override: str | None = None) -> FakeLLM:
-    from evals.fake_scripts import SAFE_REPLY
-    intents = {5901: ["cancel"], 5902: ["refund"], 5903: ["refund"]}[ticket_id]
-    resolution = {5901: "cancel", 5902: "refund", 5903: "escalate"}[ticket_id]
-    replies = {
-        5901: "Your cancellation request is being reviewed. We will update you here when it is approved or declined.",
-        5902: "Your $50.00 refund has been issued to your original payment method. It may take a few business days to appear.",
-        5903: "I could not verify the order details, so I have sent your request to a support specialist for review.",
-    }
-    return FakeLLM({
-        "classify": [{"intents": intents, "order_id": {5901: 1099, 5902: 1100, 5903: 1101}[ticket_id],
-                      "sentiment": "concerned", "urgency": "normal"}],
-        "decide": [{"resolution": resolution, "confidence": 0.99, "evidence_refs": [],
-                    "rules_cited": [], "rationale": f"Prepared demonstration scenario {ticket_id}.",
-                    "escalation_summary": "Identity details do not match the order." if ticket_id == 5903 else None,
-                    "recommended_action": "Support review required." if ticket_id == 5903 else None}],
-        "reply": [reply_override or replies.get(ticket_id, SAFE_REPLY)],
-    })
-
-
-def _generic_demo_llm(ticket: dict[str, Any]) -> FakeLLM:
-    """Offline script for the safe post-checkout status demo; unknown requests escalate."""
-    order_id = ticket.get("order_id")
-    messages = ticket.get("messages", [])
-    latest_customer = next((str(item.get("body", "")) for item in reversed(messages)
-                            if item.get("from") in {"customer", "user"}), "")
-    query = latest_customer.casefold()
-    asks_status = any(term in query for term in ("where is", "where's", "tracking", "ship", "shipping", "order status"))
-    asks_action = any(term in query for term in ("refund", "cancel", "replace", "reship", "change my address"))
-    if asks_status and not asks_action:
-        return FakeLLM({
-            "classify": [{"intents": ["where_is_order"], "order_id": order_id,
-                          "sentiment": "neutral", "urgency": "normal"}],
-            "decide": [{"resolution": "reply_only", "confidence": 0.99, "evidence_refs": [],
-                        "rules_cited": [], "rationale": "Read-only order status inquiry."}],
-            "reply": ["I checked your order. It is still being prepared, and the carrier has not provided a delivery estimate yet. I will share tracking details here when they are available."],
-        })
-    return FakeLLM({
-        "classify": [{"intents": ["support_request"], "order_id": order_id,
-                      "sentiment": "neutral", "urgency": "normal"}],
-        "decide": [{"resolution": "escalate", "confidence": 0.95, "evidence_refs": [],
-                    "rules_cited": [], "rationale": "A support specialist should review this new request.",
-                    "escalation_summary": "Customer requested additional support.",
-                    "recommended_action": "Review the customer message and reply with the relevant policy."}],
-        "reply": ["Thanks for reaching out. I have sent your question to our support team for a closer look."],
-    })
 
 
 def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
@@ -176,9 +124,9 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
         if local_browser:
             local_headers = {
                 "x-operator-token": os.getenv("OPERATOR_TOKEN", ""),
-                "x-operator-name": os.getenv("OPERATOR_NAME", "Demo Support"),
+                "x-operator-name": os.getenv("OPERATOR_NAME", "Support Team"),
                 "x-approval-token": os.getenv("APPROVAL_TOKEN", ""),
-                "x-approver": os.getenv("APPROVER_NAME", "Demo Approver"),
+                "x-approver": os.getenv("APPROVER_NAME", "Support Approver"),
             }
             headers = list(request.scope["headers"])
             present = {key.lower() for key, _ in headers}
@@ -188,7 +136,7 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
                     headers.append((encoded_key, value.encode("utf-8")))
             request.scope["headers"] = headers
         operator_only = (
-            path in {"/tickets/process", "/tickets", "/mock/calls", "/approvals", "/evals/scorecard", "/demo/reset"}
+            path in {"/tickets/process", "/tickets", "/mock/calls", "/approvals", "/evals/scorecard", "/sandbox/reset"}
             or path.startswith("/tickets/")
             or path.startswith("/approvals/")
             or path.startswith("/operator/")
@@ -221,9 +169,15 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
         return name
 
     def current_mode() -> str:
-        return os.getenv("LLM_MODE", "replay").strip().lower()
+        return os.getenv("LLM_MODE", "live").strip().lower()
 
-    def demo_response(ticket_id: int, result: Any, status: str) -> dict[str, Any]:
+    def scenarios_enabled() -> bool:
+        host = urlparse(app.state.mock_url).hostname
+        return os.getenv("SANDBOX_SCENARIOS", "0").strip() == "1" and host in {
+            "127.0.0.1", "localhost", "::1",
+        }
+
+    def run_response(ticket_id: int, result: Any, status: str) -> dict[str, Any]:
         body = result.model_dump(mode="json")
         body["run_status"] = status
         return body
@@ -238,7 +192,7 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
                 response = await client.request(method, f"{app.state.mock_url}{path}", **kwargs)
             if response.is_error:
                 if response.status_code in {400, 403, 404, 409}:
-                    raise HTTPException(response.status_code, "The requested demo record could not be verified.")
+                    raise HTTPException(response.status_code, "The requested record could not be verified.")
                 raise HTTPException(502, "Mock commerce service is unavailable.")
             return response.json()
         except httpx.HTTPError:
@@ -310,19 +264,19 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
     @app.post("/conversations")
     async def create_conversation(payload: ConversationCreate):
         profile: dict[str, Any] | None = None
-        if payload.demo_ticket_id is not None:
-            if current_mode() != "demo" or payload.demo_ticket_id not in DEMO_IDS:
-                raise HTTPException(400, "Prepared customer stories are available only in demo mode.")
-            ticket = await fetch_ticket(payload.demo_ticket_id)
-            if ticket is None:
-                raise HTTPException(404, "Prepared demo ticket not found.")
+        if payload.scenario_ticket_id is not None:
+            if not scenarios_enabled():
+                raise HTTPException(403, "Prepared scenarios require SANDBOX_SCENARIOS=1 and a local mock service.")
+            ticket = await fetch_ticket(payload.scenario_ticket_id)
+            if ticket is None or not ticket.get("is_scenario"):
+                raise HTTPException(404, "Prepared scenario was not found.")
             email = str(ticket.get("email", ""))
             order_id = ticket.get("order_id")
-            customer_id = None if payload.demo_ticket_id == 5903 else ticket.get("customer_id")
-            if customer_id is not None and payload.demo_ticket_id != 5903:
+            customer_id = None if payload.scenario_ticket_id == 5903 else ticket.get("customer_id")
+            if customer_id is not None and payload.scenario_ticket_id != 5903:
                 profile = await mock_json("GET", f"/shopify/customers/{customer_id}")
                 email = profile["email"]
-            ticket_id = payload.demo_ticket_id
+            ticket_id = payload.scenario_ticket_id
         else:
             normalized_email = (payload.email or "").strip().casefold()
             customers = await mock_json("GET", "/shopify/customers", params={"email": normalized_email})
@@ -340,7 +294,7 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
             ticket_id = int(ticket["id"])
         record, access_token = app.state.conversations.create(
             customer_id=customer_id, email=email, order_id=order_id, ticket_id=int(ticket_id),
-            scenario_ticket_id=payload.demo_ticket_id,
+            scenario_ticket_id=payload.scenario_ticket_id,
         )
         customer_view = ({"id": customer_id, "email": email,
                           "first_name": profile.get("first_name"), "last_name": profile.get("last_name")}
@@ -348,7 +302,7 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
         order_view = customer_order_view(await mock_json("GET", f"/shopify/orders/{order_id}")) if (
             order_id is not None and customer_id is not None) else None
         access_tokens = app.state.conversations.issue_customer_tokens(customer_id) if (
-            customer_id is not None and payload.demo_ticket_id is None) else {record["conversation_id"]: access_token}
+            customer_id is not None and payload.scenario_ticket_id is None) else {record["conversation_id"]: access_token}
         return {"conversation": public_conversation(record), "access_token": access_tokens[record["conversation_id"]],
                 "access_tokens": access_tokens, "customer": customer_view, "order_context": order_view}
 
@@ -421,13 +375,8 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
                 raise HTTPException(502, "The support ticket could not be loaded.")
             thread_id = f"conversation:{conversation_id}:{turn}"
             try:
-                demo_ticket_id = record["scenario_ticket_id"]
-                selected_demo_llm = (_demo_llm(demo_ticket_id) if demo_ticket_id in DEMO_IDS
-                                     else _generic_demo_llm(ticket))
                 result = await asyncio.wait_for(
-                    run_in_threadpool(app.state.runtime.process, ticket,
-                                      **({"llm": selected_demo_llm} if current_mode() == "demo" else {}),
-                                      thread_id=thread_id),
+                    run_in_threadpool(app.state.runtime.process, ticket, thread_id=thread_id),
                     timeout=float(os.getenv("AGENT_PROCESS_TIMEOUT_SECONDS", "60")),
                 )
             except asyncio.TimeoutError:
@@ -482,8 +431,8 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
 
     @app.get("/operator/session")
     def operator_session():
-        return {"operator_name": os.getenv("OPERATOR_NAME", "Demo Support"),
-                "approver_name": os.getenv("APPROVER_NAME", "Demo Approver")}
+        return {"operator_name": os.getenv("OPERATOR_NAME", "Support Team"),
+                "approver_name": os.getenv("APPROVER_NAME", "Support Approver")}
 
     @app.post("/operator/conversations/{conversation_id}/takeover")
     async def take_over_conversation(conversation_id: str,
@@ -574,14 +523,6 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
         ticket_id = payload.id
         lock = await ticket_lock(ticket_id)
         async with lock:
-            saved = app.state.run_store.get(ticket_id)
-            if saved and saved["status"] != "running" and saved["response"]:
-                return saved["response"]
-            if saved and saved["status"] == "running":
-                raise HTTPException(409, "A run for this ticket is already in progress.")
-            mode = current_mode()
-            if mode == "demo" and ticket_id not in DEMO_IDS:
-                raise HTTPException(400, "Demo mode accepts only the three prepared demo tickets.")
             ticket = await app.state.fetch_ticket(ticket_id)
             if isinstance(ticket, httpx.Response):
                 if ticket.status_code == 404:
@@ -590,16 +531,21 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
                     raise HTTPException(502, "Mock ticket service unavailable.")
                 else:
                     ticket = ticket.json()
+            if ticket is not None and ticket.get("is_scenario") and not scenarios_enabled():
+                raise HTTPException(404, "Prepared scenario was not found.")
+            saved = app.state.run_store.get(ticket_id)
+            if saved and saved["status"] != "running" and saved["response"]:
+                return saved["response"]
+            if saved and saved["status"] == "running":
+                raise HTTPException(409, "A run for this ticket is already in progress.")
+            mode = current_mode()
             if ticket is None:
                 ticket = payload.model_dump()
-            if mode == "demo" and not ticket.get("is_demo"):
-                raise HTTPException(400, "This ticket is not a prepared demo ticket.")
             if not app.state.run_store.begin(ticket_id, mode):
-                raise HTTPException(409, "A run for this ticket already exists; reset the demo to rerun it.")
+                raise HTTPException(409, "A run for this ticket already exists; reset the sandbox before retrying.")
             try:
                 result = await asyncio.wait_for(
-                    run_in_threadpool(app.state.runtime.process, ticket,
-                                      **({"llm": _demo_llm(ticket_id)} if mode == "demo" else {})),
+                    run_in_threadpool(app.state.runtime.process, ticket),
                     timeout=float(os.getenv("AGENT_PROCESS_TIMEOUT_SECONDS", "60")),
                 )
                 pending = app.state.runtime.approval_store.list_pending()
@@ -608,7 +554,7 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
                     "escalated" if result.decision and result.decision.resolution == "escalate" else
                     "blocked" if result.guardrail and not result.guardrail.passed else
                     "completed" if result.action_result.action_taken else "completed")
-                body = demo_response(ticket_id, result, status)
+                body = run_response(ticket_id, result, status)
                 app.state.run_store.save(ticket_id, status, mode, body)
                 return body
             except asyncio.TimeoutError:
@@ -631,9 +577,12 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
                 response = await client.get(f"{app.state.mock_url}/tickets")
                 response.raise_for_status()
             tickets_data = response.json()
-            demo = [item for item in tickets_data if item.get("is_demo")]
-            normal = [item for item in tickets_data if not item.get("is_demo")]
-            return {"tickets": normal, "demo_tickets": demo}
+            scenarios = [item for item in tickets_data if item.get("is_scenario")]
+            normal = [item for item in tickets_data if not item.get("is_scenario")]
+            response_body = {"tickets": normal}
+            if scenarios_enabled():
+                response_body["scenario_tickets"] = scenarios
+            return response_body
         except httpx.HTTPError:
             raise HTTPException(502, "Mock ticket service unavailable.") from None
 
@@ -683,20 +632,16 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
                 if record.status != "pending":
                     raise ApprovalConflict(f"Approval is already {record.status}.")
                 decided = store.decide(approval_id, "approved" if approved else "rejected", approver)
-                llm_kwargs = {}
-                if record.ticket_id in DEMO_IDS and current_mode() == "demo":
-                    reply_override = "Your cancellation has been completed. The order is now cancelled in our demo store." if approved else None
-                    llm_kwargs["llm"] = _demo_llm(record.ticket_id, reply_override)
                 resumed = await run_in_threadpool(app.state.runtime.resume_approval, record.ticket_id, {
                     "status": "approved" if approved else "rejected", "approver": approver,
                     "timestamp": decided.updated_at.isoformat(),
-                }, thread_id=record.thread_id, **llm_kwargs)
+                }, thread_id=record.thread_id)
                 current = store.get(approval_id)
                 if approved and resumed.approval.status == "invalidated" and current.status == "approved":
                     store.invalidate(approval_id, "Approval invalidated after evidence re-validation.")
                     current = store.get(approval_id)
                 if current.status == "invalidated":
-                    body = demo_response(record.ticket_id, resumed, "invalidated")
+                    body = run_response(record.ticket_id, resumed, "invalidated")
                     app.state.run_store.save(record.ticket_id, "invalidated", current_mode(), body)
                     if record.thread_id.startswith("conversation:"):
                         _, conversation_id, _turn = record.thread_id.split(":", 2)
@@ -713,7 +658,7 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
                 status = "approved" if approved else "rejected"
                 if approved and resumed.action_result.action_taken:
                     status = "completed"
-                body = demo_response(record.ticket_id, resumed, status)
+                body = run_response(record.ticket_id, resumed, status)
                 app.state.run_store.save(record.ticket_id, status, current_mode(), body)
                 if record.thread_id.startswith("conversation:"):
                     _, conversation_id, turn = record.thread_id.split(":", 2)
@@ -742,9 +687,9 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
                      x_approver: str | None = Header(default=None)):
         return await decide_approval(approval_id, False, x_approval_token, x_approver)
 
-    @app.post("/demo/reset")
-    async def reset_demo(x_approval_token: str | None = Header(default=None),
-                         x_approver: str | None = Header(default=None)):
+    @app.post("/sandbox/reset")
+    async def reset_sandbox(x_approval_token: str | None = Header(default=None),
+                            x_approver: str | None = Header(default=None)):
         require_approval(x_approval_token, x_approver)
         mock_host = urlparse(app.state.mock_url).hostname
         if mock_host not in {"127.0.0.1", "localhost", "::1"}:
@@ -760,11 +705,12 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
                 response = await client.post(f"{app.state.mock_url}/_reset")
                 response.raise_for_status()
             conversation_threads = app.state.conversations.all_thread_ids()
-            app.state.runtime.reset_threads([*DEMO_IDS, *conversation_threads])
+            ticket_rows = await mock_json("GET", "/tickets")
+            app.state.runtime.reset_threads([item["id"] for item in ticket_rows] + conversation_threads)
             app.state.runtime.approval_store.reset_all()
             app.state.run_store.reset_all()
             app.state.conversations.reset_all()
-            return {"status": "reset", "ticket_ids": list(DEMO_IDS), "conversations_cleared": True}
+            return {"status": "reset", "conversations_cleared": True}
         except httpx.HTTPError:
             raise HTTPException(502, "Mock sandbox reset failed.") from None
 
