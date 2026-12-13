@@ -46,11 +46,13 @@ class EvidenceFact(BaseModel):
 class EvidenceBundle(BaseModel):
     customer: EvidenceFact | None = None
     orders: list[EvidenceFact] = Field(default_factory=list)
+    products: list[EvidenceFact] = Field(default_factory=list)
     fulfillment: EvidenceFact | None = None
     tracking: EvidenceFact | None = None
     past_tickets: list[EvidenceFact] = Field(default_factory=list)
     policy_chunks: list[PolicyChunk] = Field(default_factory=list)
     resolved_order_id: int | None = None
+    requested_order_owned: bool | None = None
 
 
 class PolicyResult(BaseModel):
@@ -59,6 +61,7 @@ class PolicyResult(BaseModel):
     reasons: list[str] = Field(default_factory=list)
     auto_approvable: bool
     risk_flags: list[str] = Field(default_factory=list)
+    replacement_product_id: int | None = None
 
 
 class GuardrailResult(BaseModel):
@@ -95,6 +98,7 @@ class AuditEntry(BaseModel):
     input_summary: str
     output_summary: str
     model: str | None = None
+    provider: str | None = None
     tokens: int = 0
     latency_ms: int | None = None
     branch_taken: str | None = None

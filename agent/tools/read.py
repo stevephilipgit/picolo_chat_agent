@@ -27,6 +27,9 @@ class ReadTools:
         records = self.client.request_json("GET", f"/shopify/customers/{customer_id}/orders")
         return [self._order(record) for record in records]
 
+    def list_products(self) -> list[dict]:
+        return self.client.request_json("GET", "/shopify/products")
+
     @staticmethod
     def _order(record: dict) -> Order:
         normalized = dict(record)

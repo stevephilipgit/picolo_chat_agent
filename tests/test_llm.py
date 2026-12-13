@@ -94,3 +94,42 @@ def test_groq_smoke_test_skipped_by_default():
         "test-model",
     )
     assert result is not None
+
+
+def test_groq_fallback_api_key_is_used_after_primary_provider_failure(monkeypatch):
+    from agent import llm as llm_module
+    from agent.llm import FallbackLLM
+    from agent.state import Classification
+
+    captured = []
+
+    class StubGroq:
+        def __init__(self, *, api_key, model=None, fast_model=None, provider_label):
+            self.api_key = api_key
+            self.provider_label = provider_label
+            self.model = model
+            self.usage = []
+            self.calls = []
+            captured.append(self)
+
+        def generate_structured(self, _task, _prompt, _payload, schema, _model):
+            self.calls.append({"provider": self.provider_label})
+            if self.provider_label == "groq-primary":
+                raise TimeoutError("primary request timed out")
+            return schema(intents=["greeting"], order_id=None)
+
+    monkeypatch.setattr(llm_module, "GroqLLM", StubGroq)
+    monkeypatch.setenv("LLM_PROVIDER", "groq")
+    monkeypatch.setenv("GROQ_API_KEY", "primary-test-secret")
+    monkeypatch.setenv("GROQ_API_KEY_FALLBACK", "fallback-test-secret")
+    monkeypatch.setenv("GROQ_MODEL_BACKUP", "backup-model")
+
+    runtime = llm_module.build_llm(mode="live")
+    result = runtime.generate_structured("classify", "", {}, Classification, "main-model")
+
+    assert isinstance(runtime, FallbackLLM)
+    assert result.intents == ["greeting"]
+    assert [(item.api_key, item.provider_label) for item in captured] == [
+        ("primary-test-secret", "groq-primary"),
+        ("fallback-test-secret", "groq-fallback"),
+    ]

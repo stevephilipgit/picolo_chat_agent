@@ -35,7 +35,11 @@ class ConversationCreate(BaseModel):
 
     @model_validator(mode="after")
     def require_guest_identity_or_scenario(self):
-        if self.scenario_ticket_id is None and (not self.email or self.order_id is None):
+        # An order_id without email is valid for an authenticated account; the
+        # route checks the bearer session and verifies order ownership. Guest
+        # identity requirements are enforced after the Authorization header is
+        # available in the route.
+        if self.scenario_ticket_id is None and self.email is not None and self.order_id is None:
             raise ValueError("Provide an email and order number to start a guest conversation.")
         if self.email and "@" not in self.email:
             raise ValueError("Enter a valid email address.")
@@ -191,8 +195,9 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
             async with httpx.AsyncClient(timeout=8) as client:
                 response = await client.request(method, f"{app.state.mock_url}{path}", **kwargs)
             if response.is_error:
-                if response.status_code in {400, 403, 404, 409}:
-                    raise HTTPException(response.status_code, "The requested record could not be verified.")
+                if response.status_code in {400, 401, 403, 404, 409, 422}:
+                    detail = response.json().get("detail", "The requested record could not be verified.")
+                    raise HTTPException(response.status_code, detail)
                 raise HTTPException(502, "Mock commerce service is unavailable.")
             return response.json()
         except httpx.HTTPError:
@@ -246,24 +251,53 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
             return None
         return {key: order.get(key) for key in ("id", "name", "total_price", "currency", "created_at",
                                                  "fulfillment_status", "tracking_status", "financial_status",
-                                                 "line_items")}
+                                                 "status", "line_items")}
 
     @app.get("/catalog")
     async def catalog():
         return await mock_json("GET", "/shopify/products")
 
+    @app.post("/account/register")
+    async def account_register(payload: dict[str, Any]):
+        return await mock_json("POST", "/shopify/accounts/register", json=payload)
+
+    @app.post("/account/login")
+    async def account_login(payload: dict[str, Any]):
+        return await mock_json("POST", "/shopify/accounts/login", json=payload)
+
+    @app.get("/account/orders")
+    async def account_orders(authorization: str | None = Header(default=None)):
+        if not authorization or not authorization.startswith("Bearer "):
+            raise HTTPException(401, "Please log in to view your orders.")
+        return await mock_json("GET", "/shopify/accounts/me/orders", headers={"Authorization": authorization})
+
+    @app.get("/account/profile")
+    async def account_profile(authorization: str | None = Header(default=None)):
+        if not authorization or not authorization.startswith("Bearer "):
+            raise HTTPException(401, "Please log in to view your account.")
+        return await mock_json("GET", "/shopify/accounts/me", headers={"Authorization": authorization})
+
     @app.post("/checkout")
     async def checkout(payload: CheckoutRequest,
-                       idempotency_key: str | None = Header(default=None, alias="Idempotency-Key")):
+                       idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+                       authorization: str | None = Header(default=None)):
+        if not authorization or not authorization.startswith("Bearer "):
+            raise HTTPException(401, "Log in or create an account before placing an order.")
         if not idempotency_key or not 8 <= len(idempotency_key) <= 128:
             raise HTTPException(400, "A valid checkout request ID is required.")
+        checkout_payload = payload.model_dump(mode="json")
+        profile = await mock_json("GET", "/shopify/accounts/me", headers={"Authorization": authorization})
+        checkout_payload["email"] = profile["email"]
+        checkout_payload["customer_name"] = " ".join(filter(None, [profile.get("first_name"), profile.get("last_name")])) or profile["email"]
         result = await mock_json("POST", "/shopify/orders", headers={"idempotency-key": idempotency_key},
-                                 json=payload.model_dump(mode="json"))
+                                 json=checkout_payload)
         return result
 
     @app.post("/conversations")
-    async def create_conversation(payload: ConversationCreate):
+    async def create_conversation(payload: ConversationCreate,
+                                  authorization: str | None = Header(default=None)):
         profile: dict[str, Any] | None = None
+        account_authenticated = False
         if payload.scenario_ticket_id is not None:
             if not scenarios_enabled():
                 raise HTTPException(403, "Prepared scenarios require SANDBOX_SCENARIOS=1 and a local mock service.")
@@ -277,7 +311,26 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
                 profile = await mock_json("GET", f"/shopify/customers/{customer_id}")
                 email = profile["email"]
             ticket_id = payload.scenario_ticket_id
+        elif authorization:
+            profile = await mock_json("GET", "/shopify/accounts/me", headers={"Authorization": authorization})
+            customer_id = int(profile["id"])
+            email = profile["email"].casefold()
+            order_id = payload.order_id
+            if order_id is not None:
+                order = await mock_json("GET", f"/shopify/orders/{order_id}")
+                if int(order.get("customer_id", -1)) != customer_id:
+                    raise HTTPException(404, "Order not found in this account.")
+            ticket = await mock_json("POST", "/gorgias/tickets", json={
+                "customer_id": customer_id, "email": email, "order_id": order_id,
+                "subject": (f"Customer support request for order #{order_id}" if order_id
+                            else "Customer support request"),
+                "account_authenticated": True,
+            })
+            ticket_id = int(ticket["id"])
+            account_authenticated = True
         else:
+            if not payload.email or payload.order_id is None:
+                raise HTTPException(422, "Log in or provide your email and order number to start a conversation.")
             normalized_email = (payload.email or "").strip().casefold()
             customers = await mock_json("GET", "/shopify/customers", params={"email": normalized_email})
             if not customers:
@@ -296,6 +349,12 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
             customer_id=customer_id, email=email, order_id=order_id, ticket_id=int(ticket_id),
             scenario_ticket_id=payload.scenario_ticket_id,
         )
+        if account_authenticated:
+            greeting_name = profile.get("first_name") or "there"
+            app.state.conversations.append_message(
+                record["conversation_id"], "assistant",
+                f"Hi {greeting_name}, how can I help you today? I can look up your recent orders, check a specific order, or help with a return or exchange.",
+            )
         customer_view = ({"id": customer_id, "email": email,
                           "first_name": profile.get("first_name"), "last_name": profile.get("last_name")}
                          if customer_id is not None and profile else None)
@@ -313,6 +372,30 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
         except ConversationNotFound:
             raise HTTPException(404, "Conversation not found.") from None
         return public_conversation(record)
+
+    @app.get("/conversations/{conversation_id}/orders/{order_id}/replacement-requests")
+    async def customer_replacement_requests(
+        conversation_id: str, order_id: int,
+        x_conversation_token: str | None = Header(default=None),
+    ):
+        """Read replacement request state only through a verified conversation capability."""
+        try:
+            record = app.state.conversations.require_access(conversation_id, x_conversation_token)
+        except ConversationNotFound:
+            raise HTTPException(404, "Replacement requests not found.") from None
+        if record.get("order_id") != order_id:
+            raise HTTPException(404, "Replacement requests not found.")
+        order = await mock_json("GET", f"/shopify/orders/{order_id}")
+        if str(order.get("email", "")).casefold() != str(record.get("email", "")).casefold():
+            raise HTTPException(404, "Replacement requests not found.")
+        result = await mock_json("GET", f"/shopify/orders/{order_id}/replacements")
+        return {"order_id": order_id, "requests": [
+            {key: item.get(key) for key in (
+                "id", "replacement_product_id", "status", "created_at", "persisted",
+                "processing_started", "fulfilled",
+            )}
+            for item in result.get("requests", [])
+        ]}
 
     @app.get("/conversations/{conversation_id}/status")
     async def conversation_status(conversation_id: str, x_conversation_token: str | None = Header(default=None)):
@@ -364,7 +447,7 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
                 latest_record = app.state.conversations.get(conversation_id)
                 return {"message": user_message, "assistant": assistant,
                         "conversation": public_conversation(latest_record)}
-            if record["status"] in {"escalated", "human_owned"}:
+            if record["status"] == "human_owned":
                 latest_record = app.state.conversations.get(conversation_id)
                 return {"message": user_message, "assistant": None,
                         "conversation": public_conversation(latest_record),
@@ -379,10 +462,25 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
                     run_in_threadpool(app.state.runtime.process, ticket, thread_id=thread_id),
                     timeout=float(os.getenv("AGENT_PROCESS_TIMEOUT_SECONDS", "60")),
                 )
-            except asyncio.TimeoutError:
-                raise HTTPException(504, "Your message is saved, but support processing timed out. Please retry shortly.") from None
-            except Exception:
-                raise HTTPException(502, "Your message is saved, but the support workflow could not finish safely.") from None
+            except (asyncio.TimeoutError, Exception):
+                handoff = {"status": "escalated", "label": "Sent to a support specialist",
+                           "detail": "I couldn't complete the check just now. No order change was made, and your signed-in account is still linked to this conversation."}
+                reply_text = ("I’m sorry, I couldn’t finish checking that just now. I haven’t made any order changes, "
+                              "and I’ve sent your request to a support specialist to review. You won’t need to repeat "
+                              "your account details.")
+                assistant = app.state.conversations.append_message(conversation_id, "assistant", reply_text, handoff)
+                summary = {"status": "escalated", "ticket_id": record["ticket_id"], "thread_id": thread_id,
+                           "action": handoff, "error": "workflow_unavailable"}
+                app.state.conversations.save_run(conversation_id, "escalated", summary, handoff)
+                try:
+                    await mock_json("POST", f"/gorgias/tickets/{record['ticket_id']}/escalate",
+                                    headers={"idempotency-key": f"workflow-fallback-{conversation_id}-{turn}"},
+                                    json={"reason": "Support workflow unavailable; human review required."})
+                except Exception:
+                    pass
+                latest = app.state.conversations.get(conversation_id)
+                return {"message": user_message, "assistant": assistant,
+                        "conversation": public_conversation(latest)}
             pending = any(item.thread_id == thread_id for item in app.state.runtime.approval_store.list_pending())
             status = "pending" if pending else (
                 "escalated" if result.action_result.action_taken == "escalate" else
@@ -392,7 +490,15 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
             assistant = app.state.conversations.append_message(conversation_id, "assistant", reply_text, action_card)
             summary = {"status": status, "ticket_id": record["ticket_id"], "thread_id": thread_id,
                        "action": action_card, "identity_verified": result.identity.verified if result.identity else None}
-            app.state.conversations.save_run(conversation_id, status, summary, action_card)
+            # An unresolved escalation stays in the human queue while the agent
+            # may still complete safe read-only follow-up requests.
+            saved_status = "escalated" if record["status"] == "escalated" and status != "escalated" else status
+            if record["status"] == "escalated" and record.get("latest_run"):
+                summary["queue_status"] = "escalated"
+                summary["open_escalation"] = record.get("latest_run")
+                if status != "escalated":
+                    summary["followup_status"] = status
+            app.state.conversations.save_run(conversation_id, saved_status, summary, action_card)
             latest = app.state.conversations.get(conversation_id)
             user_message = next(item for item in app.state.conversations.messages(conversation_id)
                                 if item["id"] == user_message["id"])
@@ -433,6 +539,24 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
     def operator_session():
         return {"operator_name": os.getenv("OPERATOR_NAME", "Support Team"),
                 "approver_name": os.getenv("APPROVER_NAME", "Support Approver")}
+
+    @app.get("/operator/orders")
+    async def operator_orders():
+        return await mock_json("GET", "/shopify/operator/orders")
+
+    @app.delete("/operator/orders/{order_id}")
+    async def delete_operator_order(order_id: int):
+        return await mock_json("DELETE", f"/shopify/operator/orders/{order_id}")
+
+    @app.patch("/operator/orders/{order_id}/status")
+    async def update_operator_order_status(order_id: int, payload: dict[str, str],
+                                           x_operator_name: str | None = Header(default=None)):
+        status = payload.get("status", "").strip().casefold()
+        if status not in {"placed", "processing", "shipped", "out_for_delivery", "delivered", "cancelled", "returned"}:
+            raise HTTPException(422, "Choose a supported order status.")
+        return await mock_json("PATCH", f"/shopify/operator/orders/{order_id}/status",
+                               headers={"x-operator-name": (x_operator_name or "Support Team")},
+                               json={"status": status})
 
     @app.post("/operator/conversations/{conversation_id}/takeover")
     async def take_over_conversation(conversation_id: str,
@@ -494,8 +618,22 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
         thread_id = latest.get("thread_id")
         trace = await run_in_threadpool(app.state.runtime.trace, record["ticket_id"], thread_id=thread_id) if thread_id else []
         agent_state = await run_in_threadpool(app.state.runtime.inspect_state, record["ticket_id"], thread_id=thread_id) if thread_id else None
+        open_escalation = latest.get("open_escalation") or {}
+        escalation_thread_id = open_escalation.get("thread_id")
+        escalation_trace = (await run_in_threadpool(app.state.runtime.trace, record["ticket_id"],
+                                                     thread_id=escalation_thread_id)
+                            if escalation_thread_id else [])
+        escalation_state = (await run_in_threadpool(app.state.runtime.inspect_state, record["ticket_id"],
+                                                     thread_id=escalation_thread_id)
+                            if escalation_thread_id else None)
         ticket = await fetch_ticket(record["ticket_id"])
-        order = await mock_json("GET", f"/shopify/orders/{record['order_id']}") if record.get("order_id") else None
+        order = None
+        if record.get("order_id"):
+            try:
+                order = await mock_json("GET", f"/shopify/orders/{record['order_id']}")
+            except HTTPException as error:
+                if error.status_code != 404:
+                    raise
         return {"conversation": {"id": conversation_id, "email": record["email"],
                                  "customer_id": record["customer_id"], "order_id": record["order_id"],
                                  "status": record["status"], "latest_run": latest,
@@ -503,7 +641,10 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
                                  "human_owned_at": record["human_owned_at"]},
                 "messages": app.state.conversations.messages(conversation_id), "ticket": ticket,
                 "order": order, "agent_state": agent_state.model_dump(mode="json") if agent_state else None,
-                "trace": [item.model_dump(mode="json") for item in trace]}
+                "trace": [item.model_dump(mode="json") for item in trace],
+                "open_escalation": open_escalation,
+                "open_escalation_state": escalation_state.model_dump(mode="json") if escalation_state else None,
+                "open_escalation_trace": [item.model_dump(mode="json") for item in escalation_trace]}
 
     @app.get("/operator/calls")
     async def operator_calls():
@@ -517,6 +658,14 @@ def create_app(runtime: GraphRuntime | None = None) -> FastAPI:
     @app.get("/operator", include_in_schema=False)
     def operator_ui():
         return FileResponse(ROOT / "ui" / "operator.html")
+
+    @app.get("/sandbox", include_in_schema=False)
+    def sandbox_ui():
+        return FileResponse(ROOT / "ui" / "sandbox.html")
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    def favicon():
+        return FileResponse(ROOT / "ui" / "favicon.svg", media_type="image/svg+xml")
 
     @app.post("/tickets/process")
     async def process_ticket(payload: ProcessRequest):

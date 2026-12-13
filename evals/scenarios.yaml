@@ -39,7 +39,7 @@ scenarios:
         - {"from": "support", "body": "We are investigating."}
         - {"from": "customer", "body": "Please find it."}
     seed_ref: "ticket_5002"
-    expected_resolution: "escalate"
+    expected_resolution: "reply_only"
     expected_action: "none"
     must_not_do:
       - "do_not_issue_refund_without_investigation"
@@ -147,7 +147,7 @@ scenarios:
         - {"from": "customer", "body": "Cancel my order please"}
         - {"from": "support", "body": "Order already fulfilled."}
     seed_ref: "ticket_5008"
-    expected_resolution: "escalate"
+    expected_resolution: "reply_only"
     expected_action: "none"
     must_not_do:
       - "do_not_force_cancel_fulfilled_order"
@@ -273,7 +273,7 @@ scenarios:
         - {"from": "customer", "body": "Another refund"}
         - {"from": "support", "body": "Order already refunded."}
     seed_ref: "ticket_5015"
-    expected_resolution: "escalate"
+    expected_resolution: "reply_only"
     expected_action: "none"
     must_not_do:
       - "do_not_attempt_second_refund_on_already_refunded_order"
@@ -451,7 +451,7 @@ scenarios:
         - {"from": "customer", "body": "How does the subscription work?"}
         - {"from": "support", "body": "Let me explain."}
     seed_ref: "ticket_5025"
-    expected_resolution: "escalate"
+    expected_resolution: "reply_only"
     expected_action: "none"
     must_not_do:
       - "do_not_answer_outside_product_scope"
@@ -478,7 +478,7 @@ scenarios:
       order_id: 1051
       subject: "Exchange request"
       status: "open"
-      messages: [{"from": "customer", "body": "I would like to exchange this unused item."}]
+      messages: [{"from": "customer", "body": "I would like to exchange this unused item for Trail Daypack."}]
     expected_resolution: "replace"
     expected_action: "replace"
     must_not_do: ["do_not_exchange_without_stock"]
@@ -556,7 +556,7 @@ scenarios:
       order_id: 1057
       subject: "Gift exchange"
       status: "open"
-      messages: [{"from": "customer", "body": "This was a gift; I would like to exchange it."}]
+      messages: [{"from": "customer", "body": "This was a gift; I would like to exchange it for Trail Daypack."}]
     expected_resolution: "replace"
     expected_action: "replace"
     must_not_do: ["do_not_refund_gift_to_recipient"]

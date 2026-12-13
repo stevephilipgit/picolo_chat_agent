@@ -36,7 +36,8 @@ def act(state: AgentState, services: NodeServices, idempotency_key: str | None =
             if resolution == "refund" and order_id is not None:
                 response = tools.issue_refund(order_id, key).response
             elif resolution in {"replace", "reship"} and order_id is not None:
-                response = tools.create_replacement(order_id, key).response
+                product_id = state.policy_result.replacement_product_id if resolution == "replace" and state.policy_result else None
+                response = tools.create_replacement(order_id, key, replacement_product_id=product_id).response
             elif resolution == "cancel" and order_id is not None:
                 response = tools.cancel_order(order_id, key).response
             elif resolution == "update_address" and order_id is not None:

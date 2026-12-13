@@ -191,6 +191,7 @@ def build_graph(services: NodeServices, checkpointer: SqliteSaver,
             entry = entries[-1]
             new_usage = usage[usage_start:]
             models = list(dict.fromkeys(item.model for item in new_usage))
+            providers = list(dict.fromkeys(item.provider for item in new_usage if item.provider != "unknown"))
             rules = list((update.get("policy_result") or {}).rule_ids) if update.get("policy_result") else []
             branch = None
             if name == "guardrail":
@@ -203,6 +204,7 @@ def build_graph(services: NodeServices, checkpointer: SqliteSaver,
                 branch = "reply" if name == "act" else "audit"
             entries[-1] = entry.model_copy(update={
                 "model": ",".join(models) or None,
+                "provider": ",".join(providers) or None,
                 "tokens": sum(item.input_tokens + item.output_tokens for item in new_usage),
                 "latency_ms": round((time.perf_counter() - started) * 1000),
                 "branch_taken": branch,
@@ -244,7 +246,13 @@ def build_graph(services: NodeServices, checkpointer: SqliteSaver,
 
     builder.add_edge(START, "ingest")
     _edge_or_escalate(builder, "ingest", "classify")
-    _edge_or_escalate(builder, "classify", "identity_check_initial")
+    builder.add_conditional_edges(
+        "classify",
+        lambda state: "failure" if state.errors else (
+            "conversation" if state.classification and set(state.classification.intents).issubset(
+                {"greeting", "acknowledgement"}) else "investigate"),
+        {"failure": "failure_escalate", "conversation": "policy", "investigate": "identity_check_initial"},
+    )
     _edge_or_escalate(builder, "identity_check_initial", "investigate")
     _edge_or_escalate(builder, "investigate", "identity_check")
     _edge_or_escalate(builder, "identity_check", "policy")

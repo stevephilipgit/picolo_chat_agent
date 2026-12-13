@@ -2,7 +2,7 @@
   'use strict';
   const $ = s => document.querySelector(s);
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined && text !== null) n.textContent = String(text); return n; };
-  const state = { selected: null, conversations: [], calls: [], polling: null, refreshing: false, operatorName: '' };
+  const state = { selected: null, conversations: [], calls: [], refreshing: false, operatorName: '', inboxFilter: 'all', search: '' };
   async function request(path, options = {}) {
     const headers = new Headers(options.headers || {});
     if (options.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
@@ -14,7 +14,11 @@
   function showError(message) { $('#opError').textContent = message; $('#opError').classList.remove('hidden'); }
   function clearError() { $('#opError').textContent = ''; $('#opError').classList.add('hidden'); }
   function contextRow(box, label, value) { const row = el('div', 'context-row'); row.append(el('span', '', label), el('span', '', value ?? '—')); box.append(row); }
-  function statusPill(status) { const tag = el('span', `pill ${status || ''}`, status || 'open'); return tag; }
+  function statusLabel(status) {
+    return ({ human_owned: 'Human-owned', completed: 'Resolved', blocked: 'Resolved', rejected: 'Rejected' })[status]
+      || (status || 'Open').replaceAll('_', ' ');
+  }
+  function statusPill(status) { return el('span', `pill ${status || ''}`, statusLabel(status)); }
 
   async function connect() {
     if (state.refreshing) return;
@@ -25,23 +29,47 @@
         request('/operator/session'), request('/operator/conversations'), request('/operator/calls'),
       ]);
       state.operatorName = session.operator_name;
-      $('#operatorIdentity').textContent = `Local operator: ${session.operator_name} · approver: ${session.approver_name}`;
       state.conversations = conversations; state.calls = calls;
       $('#connectionStatus').textContent = 'Connected · mock systems';
       renderInbox(); renderEscalations(); renderCalls(); await loadApprovals();
       if (state.selected && conversations.some(item => item.id === state.selected)) await openConversation(state.selected);
-      if (!state.polling) state.polling = setInterval(() => { if (!document.hidden) connect(); }, 5000);
     } catch (error) { $('#connectionStatus').textContent = 'Connection failed'; showError(error.message); }
     finally { state.refreshing = false; }
   }
 
   function renderInbox() {
     const list = $('#conversationList'); list.replaceChildren();
-    if (!state.conversations.length) { list.append(el('p', 'quiet', 'No conversations yet. Start a chat from the storefront.')); return; }
-    state.conversations.forEach(item => {
+    const groups = {
+      all: () => true,
+      open: item => item.status === 'open',
+      escalated: item => item.status === 'escalated',
+      human_owned: item => item.status === 'human_owned',
+      resolved: item => ['completed', 'blocked', 'rejected', 'resolved'].includes(item.status),
+    };
+    const counts = {
+      countAll: state.conversations.length,
+      countOpen: state.conversations.filter(groups.open).length,
+      countEscalated: state.conversations.filter(groups.escalated).length,
+      countHumanOwned: state.conversations.filter(groups.human_owned).length,
+      countResolved: state.conversations.filter(groups.resolved).length,
+    };
+    Object.entries(counts).forEach(([id, value]) => { $(`#${id}`).textContent = String(value); });
+    const query = state.search.trim().toLocaleLowerCase();
+    const visible = state.conversations.filter(item => {
+      if (!groups[state.inboxFilter](item)) return false;
+      const haystack = [item.email, item.customer_id, item.order_id, item.ticket_id,
+        item.latest_customer_message, item.last_message, item.status, item.human_owner].join(' ').toLocaleLowerCase();
+      return !query || haystack.includes(query);
+    });
+    if (!state.conversations.length) { list.append(el('p', 'inbox-empty', 'No conversations yet. Start a chat from the storefront.')); return; }
+    if (!visible.length) { list.append(el('p', 'inbox-empty', query ? 'No conversations match your search.' : 'No conversations in this view.')); return; }
+    visible.forEach(item => {
       const button = el('button', `conversation-row${state.selected === item.id ? ' selected' : ''}`); button.type = 'button';
-      const heading = el('strong'); heading.append(el('span', '', item.email), statusPill(item.status));
-      button.append(heading, el('small', '', `Order #${item.order_id || '—'} · ${new Date(item.updated_at).toLocaleString()}`));
+      if (state.selected === item.id) button.setAttribute('aria-current', 'true');
+      const heading = el('strong', 'conversation-heading'); heading.append(el('span', 'conversation-customer', item.email || 'Guest customer'), statusPill(item.status));
+      const summary = item.latest_customer_message || item.last_message || 'No message yet';
+      const meta = `Ticket #${item.ticket_id} · Order #${item.order_id || '—'}`;
+      button.append(heading, el('span', 'conversation-preview', summary), el('small', '', `${meta} · ${new Date(item.updated_at).toLocaleString()}`));
       button.addEventListener('click', () => openConversation(item.id)); list.append(button);
     });
   }
@@ -72,15 +100,25 @@
 
   async function openConversation(id) {
     clearError(); state.selected = id; renderInbox();
+    $('#detail').classList.add('hidden'); $('#emptyDetail').classList.remove('hidden');
+    $('#emptyDetail h2').textContent = 'Loading conversation';
+    $('#emptyDetail p').textContent = 'Fetching the latest messages and verified customer context.';
+    $('#customerContext').replaceChildren(el('p', 'quiet', 'Loading verified customer and order details…'));
     try {
       const data = await request(`/operator/conversations/${encodeURIComponent(id)}`);
+      state.detail = data;
       $('#emptyDetail').classList.add('hidden'); $('#detail').classList.remove('hidden');
       $('#detailTitle').textContent = data.conversation.email || 'Guest conversation';
       $('#detailSub').textContent = `Order #${data.conversation.order_id || '—'} · Conversation ${data.conversation.id}`;
       const status = $('#detailStatus'); status.textContent = data.conversation.status; status.className = `pill ${data.conversation.status || ''}`;
       renderHumanControls(data.conversation);
       renderMessages(data.messages); renderContext(data); renderTrace(data.trace || []); renderCalls();
-    } catch (error) { showError(error.message); }
+    } catch (error) {
+      $('#emptyDetail h2').textContent = 'Conversation could not be loaded';
+      $('#emptyDetail p').textContent = 'Refresh the inbox and try again.';
+      $('#customerContext').replaceChildren(el('p', 'quiet', 'Customer context is unavailable until the conversation loads.'));
+      showError(error.message);
+    }
   }
 
   function renderHumanControls(conversation) {
@@ -101,8 +139,10 @@
     const box = $('#detailMessages'); box.replaceChildren();
     if (!messages.length) { box.append(el('p', 'quiet', 'No messages yet.')); return; }
     messages.forEach(message => {
-      const bubble = el('div', `message${message.role === 'user' ? ' user' : message.role === 'operator' ? ' human' : ''}`, message.body);
-      bubble.append(el('time', 'message-time', `${message.role} · ${new Date(message.created_at).toLocaleString()}`)); box.append(bubble);
+      const role = message.role === 'user' ? 'Customer' : message.role === 'operator' ? 'Human agent' : 'Picolo AI';
+      const bubble = el('article', `message${message.role === 'user' ? ' user' : message.role === 'operator' ? ' human' : ' ai'}`);
+      bubble.append(el('span', 'message-role', role), el('p', 'message-body', message.body));
+      bubble.append(el('time', 'message-time', new Date(message.created_at).toLocaleString())); box.append(bubble);
       if (message.action) { const card = el('div', 'action'); card.append(el('strong', '', message.action.label), el('div', '', message.action.detail || '')); box.append(card); }
     });
   }
@@ -119,6 +159,15 @@
     }
     if (data.ticket) contextRow(box, 'Ticket state', data.ticket.status);
     const run = data.conversation.latest_run || {};
+    if (run.open_escalation) {
+      contextRow(box, 'Open handoff', run.open_escalation.action?.label || 'Sent to a support specialist');
+      if (run.open_escalation.action?.detail) contextRow(box, 'Handoff detail', run.open_escalation.action.detail);
+      const escalation = data.open_escalation_state;
+      if (escalation) {
+        contextRow(box, 'Handoff policy rules', (escalation.policy_result?.rule_ids || []).join(', ') || '—');
+        contextRow(box, 'Handoff evidence summary', escalation.decision?.escalation_summary || escalation.policy_result?.reasons?.join(' · ') || '—');
+      }
+    }
     if (run.identity_verified !== undefined) contextRow(box, 'Identity', run.identity_verified ? 'Verified' : 'Mismatch / not verified');
     if (run.action) { contextRow(box, 'Action state', run.action.label); if (run.action.detail) contextRow(box, 'Action detail', run.action.detail); }
     const agent = data.agent_state;
@@ -139,7 +188,12 @@
   function renderTrace(trace) {
     const box = $('#executionTrace'); box.replaceChildren();
     if (!trace.length) { box.append(el('p', 'quiet', 'The agent has not run for this conversation yet.')); return; }
-    trace.forEach(entry => {
+    const escalationTrace = state.detail?.open_escalation_trace || [];
+    if (escalationTrace.length) box.append(el('h3', 'trace-section-title', 'Original human handoff'));
+    escalationTrace.forEach(entry => renderTraceEntry(box, entry));
+    if (trace.length && escalationTrace.length) box.append(el('h3', 'trace-section-title', 'Latest customer follow-up'));
+    trace.forEach(entry => renderTraceEntry(box, entry));
+    function renderTraceEntry(target, entry) {
       const row = el('article', 'trace-row'); const head = el('div', 'trace-head');
       head.append(el('strong', '', entry.node), el('span', '', `${entry.latency_ms ?? '—'} ms`),
         el('span', '', `${entry.model || 'code'} · ${entry.tokens || 0} tokens`));
@@ -147,8 +201,8 @@
       const text = [`Input: ${entry.input_summary || '—'}`, `Output: ${entry.output_summary || '—'}`,
         `Branch: ${entry.branch_taken || '—'}`, `Rules: ${(entry.rule_fired || []).join(', ') || '—'}`,
         entry.error ? `Error: ${entry.error}` : ''].filter(Boolean).join('\n');
-      row.append(el('div', 'trace-detail', text)); box.append(row);
-    });
+      row.append(el('div', 'trace-detail', text)); target.append(row);
+    }
   }
 
   function renderCalls() {
@@ -220,12 +274,24 @@
         if (key === 'picolo_active_conversation' || key.startsWith('picolo_conversation_token_')) localStorage.removeItem(key);
       }
       $('#emptyDetail').classList.remove('hidden'); $('#detail').classList.add('hidden');
+      $('#emptyDetail h2').textContent = 'Choose a conversation';
+      $('#emptyDetail p').textContent = 'Review the customer transcript, evidence and action history, then take over an escalation to reply.';
+      $('#customerContext').replaceChildren(el('p', 'quiet', 'Select a conversation to view verified customer and order details.'));
       await connect();
     } catch (error) { showError(error.message); }
     finally { button.disabled = false; }
   }
 
   $('#connect').addEventListener('click', connect); $('#refresh').addEventListener('click', connect);
+  $('#conversationSearch').addEventListener('input', event => { state.search = event.currentTarget.value; renderInbox(); });
+  document.querySelectorAll('[data-inbox-filter]').forEach(button => button.addEventListener('click', () => {
+    state.inboxFilter = button.dataset.inboxFilter;
+    document.querySelectorAll('[data-inbox-filter]').forEach(item => {
+      const active = item === button;
+      item.classList.toggle('active', active); item.setAttribute('aria-pressed', String(active));
+    });
+    renderInbox();
+  }));
   $('#resetSandbox').addEventListener('click', resetSandbox);
   $('#takeoverButton').addEventListener('click', takeOver);
   $('#humanReplyForm').addEventListener('submit', sendHumanReply);

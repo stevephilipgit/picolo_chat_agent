@@ -5,17 +5,23 @@ from collections.abc import AsyncIterator
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import PlainTextResponse
 
-from mock_server.db import database_path
+from mock_server.db import connect, database_path, init_db
 from mock_server.seed import seed_database
 from mock_server.call_log import WriteCallLogMiddleware
-from mock_server.routers import carrier, diagnostics, gorgias, shopify, tickets
+from mock_server.routers import accounts, carrier, diagnostics, gorgias, shopify, tickets
 
 POLICY_DIR = Path(__file__).parent / "data" / "policies"
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    seed_database(database_path())
+    path = database_path()
+    # Startup must not erase a populated persistent mock store.
+    init_db(path)
+    with connect(path) as db:
+        populated = db.execute("SELECT EXISTS(SELECT 1 FROM customers) OR EXISTS(SELECT 1 FROM orders)").fetchone()[0]
+    if not populated:
+        seed_database(path)
     yield
 
 
@@ -23,6 +29,7 @@ app = FastAPI(title="Picolo Agent Mock APIs", version="0.2.0", lifespan=lifespan
 app.add_middleware(WriteCallLogMiddleware)
 app.include_router(diagnostics.router)
 app.include_router(shopify.router)
+app.include_router(accounts.router)
 app.include_router(tickets.router)
 app.include_router(carrier.router)
 app.include_router(gorgias.router)

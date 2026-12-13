@@ -17,6 +17,8 @@ class PolicyEvidence(BaseModel):
     days_since_scan: int | None = None
     days_since_delivery: int | None = None
     fulfillment_status: str | None = None
+    order_status: str | None = None
+    cancelled: bool = False
     financial_status: str | None = None
     order_total_cents: int | None = None
     refunded_amount_cents: int | None = None
@@ -40,14 +42,20 @@ class PolicyEvidence(BaseModel):
     vip_tier: str | None = None
     product_faq_supported: bool = False
     product_faq_answer: str | None = None
+    account_authenticated: bool = False
+    requested_order_owned: bool | None = None
+    candidate_order_ids: list[int] = Field(default_factory=list)
+    requested_exchange_product_id: int | None = None
+    exchange_inventory_available: bool | None = None
     required_unknowns: list[str] = Field(default_factory=list)
     conflicts: list[str] = Field(default_factory=list)
 
 
 def _result(resolution: Resolution, rule: str | list[str], reason: str, auto: bool = False,
-            risks: list[str] | None = None) -> PolicyResult:
+            risks: list[str] | None = None, replacement_product_id: int | None = None) -> PolicyResult:
     return PolicyResult(resolution=resolution, rule_ids=rule if isinstance(rule, list) else [rule], reasons=[reason],
-                        auto_approvable=auto, risk_flags=risks or [])
+                        auto_approvable=auto, risk_flags=risks or [],
+                        replacement_product_id=replacement_product_id)
 
 
 def _identity(e: PolicyEvidence) -> PolicyResult | None:
@@ -59,7 +67,9 @@ def _identity(e: PolicyEvidence) -> PolicyResult | None:
     return None
 
 
-def _fraud(e: PolicyEvidence) -> PolicyResult | None:
+def _fraud(e: PolicyEvidence, c: Classification) -> PolicyResult | None:
+    if not set(c.intents).intersection({"refund", "partial_refund"}):
+        return None
     if e.past_refund_count >= config.FRAUD_REFUND_COUNT:
         return _result(Resolution.escalate, ["ESC-2", "REF-4"],
                        f"{config.FRAUD_REFUND_COUNT} or more prior refunds require human review.",
@@ -67,7 +77,9 @@ def _fraud(e: PolicyEvidence) -> PolicyResult | None:
     return None
 
 
-def _already_refunded(e: PolicyEvidence) -> PolicyResult | None:
+def _already_refunded(e: PolicyEvidence, c: Classification) -> PolicyResult | None:
+    if not set(c.intents).intersection({"refund", "partial_refund"}):
+        return None
     if e.financial_status != "refunded":
         return None
     mismatch = e.order_total_cents is not None and e.refunded_amount_cents is not None and e.order_total_cents != e.refunded_amount_cents
@@ -78,7 +90,64 @@ def _already_refunded(e: PolicyEvidence) -> PolicyResult | None:
                    risks=["already_refunded"])
 
 
-def _repeat_contact(e: PolicyEvidence) -> PolicyResult | None:
+def _cancelled_order_refund(e: PolicyEvidence, c: Classification) -> PolicyResult | None:
+    """Apply CAN-3 only to a verified cancelled order; do not imply an unpaid refund."""
+    if "refund" not in c.intents or not (e.cancelled or e.order_status == "cancelled"):
+        return None
+    if e.financial_status == "refunded":
+        return None  # _already_refunded handles the no-duplicate response first.
+    if e.financial_status != "paid" or e.order_total_cents is None:
+        return _result(
+            Resolution.escalate,
+            ["CAN-3", "ESC-4"],
+            "Cancellation is recorded, but payment state or amount is not verified; a specialist must verify the original-method refund.",
+            risks=["cancelled_refund_verification_required"],
+        )
+    if e.order_total_cents > config.AUTO_APPROVAL_CAP_CENTS:
+        return _result(
+            Resolution.escalate,
+            ["CAN-3", "ESC-1"],
+            "The cancelled order is eligible for its original-method refund review, but the amount exceeds the automatic approval cap.",
+            risks=["cancelled_refund_approval_required", "high_value"],
+        )
+    return _result(
+        Resolution.refund,
+        "CAN-3",
+        "The verified cancelled order is paid, not yet refunded, and within the automatic cap; refund it to the original payment method.",
+        auto=True,
+    )
+
+
+def _refund_status_inquiry(e: PolicyEvidence, c: Classification) -> PolicyResult | None:
+    """Answer a read-only refund-status question from the verified financial status."""
+    if "refund_status" not in c.intents or e.financial_status is None:
+        return None
+    if e.financial_status == "refunded":
+        return _result(Resolution.reply_only, "REF-9", "The verified order record shows the refund has been processed.",
+                       risks=["refund_status_inquiry"])
+    return _result(Resolution.reply_only, "REF-9", "The verified order record does not show a processed refund; no new refund was submitted.",
+                   risks=["refund_status_inquiry"])
+
+
+def _remedy_choice(c: Classification) -> PolicyResult | None:
+    """Ask the customer to choose when they request multiple mutually exclusive remedies."""
+    intents = set(c.intents)
+    financial = intents.intersection({"refund", "partial_refund"})
+    fulfillment = intents.intersection({"exchange", "replace", "reship"})
+    return_vs_fulfillment = "return" in intents and bool(fulfillment)
+    if not (len(financial) > 1 or (financial and fulfillment) or return_vs_fulfillment):
+        return None
+    return _result(
+        Resolution.reply_only,
+        "COM-1",
+        "The customer requested more than one mutually exclusive remedy; ask which single option they prefer before taking action.",
+        risks=["remedy_choice_required"],
+    )
+
+
+def _repeat_contact(e: PolicyEvidence, c: Classification) -> PolicyResult | None:
+    if not set(c.intents).intersection({"refund", "partial_refund", "exchange", "return", "replace", "reship", "cancel", "shipping_issue"}):
+        return None
     if e.prior_same_issue_contacts >= config.REPEAT_CONTACT_ESCALATION_COUNT:
         return _result(Resolution.escalate, "ESC-5",
                        f"The customer contacted support at least {config.REPEAT_CONTACT_ESCALATION_COUNT} times about this issue.",
@@ -121,31 +190,68 @@ def _special_requests(e: PolicyEvidence, c: Classification) -> PolicyResult | No
     return None
 
 
+def _order_list(c: Classification) -> PolicyResult | None:
+    if "list_orders" in c.intents:
+        return _result(Resolution.reply_only, "ACC-ORD-1", "Show recent orders from the verified customer account.")
+    return None
+
+
 def _exchange(e: PolicyEvidence, c: Classification) -> PolicyResult | None:
     if "exchange" not in c.intents:
         return None
-    if e.days_since_delivery is None or e.exchange_item_unused is None or e.exchange_original_packaging is None:
-        return _result(Resolution.escalate, "EXC-1", "Exchange eligibility evidence is incomplete.")
+    if e.days_since_delivery is None:
+        return _result(Resolution.reply_only, "EXC-1",
+                       "The order is not confirmed delivered yet; explain exchange review starts after delivery.",
+                       risks=["exchange_wait_for_delivery"])
     if e.days_since_delivery > config.EXCHANGE_WINDOW_DAYS:
         return _result(Resolution.reply_only, "EXC-4", "The exchange request is outside the standard exchange window.")
+    if e.exchange_item_unused is None or e.exchange_original_packaging is None:
+        return _result(Resolution.reply_only, "EXC-1", "Ask the customer to confirm the item condition.",
+                       risks=["exchange_details_required"])
     if not e.exchange_item_unused or not e.exchange_original_packaging:
-        return _result(Resolution.reply_only, "EXC-1", "The item does not meet exchange condition requirements.")
-    if e.inventory_available is False:
+        return _result(Resolution.reply_only, "EXC-1", "The item does not meet exchange condition requirements.",
+                       risks=["exchange_item_condition_not_met"])
+    if e.requested_exchange_product_id is None:
+        return _result(Resolution.reply_only, "EXC-1", "Ask which product the customer wants instead.",
+                       risks=["exchange_product_required"])
+    if e.exchange_inventory_available is False or (e.exchange_inventory_available is None and e.inventory_available is False):
         return _result(Resolution.escalate, "EXC-2", "The requested exchange item is out of stock.")
-    if e.inventory_available is not True:
-        return _result(Resolution.escalate, "EXC-1", "Replacement inventory is not confirmed.")
+    if e.exchange_inventory_available is not True and e.inventory_available is not True:
+        return _result(Resolution.reply_only, "EXC-1", "The replacement item could not be matched to catalog inventory.",
+                       risks=["exchange_product_required"])
     rule = "EXC-3" if e.gift_order else "EXC-1"
-    return _result(Resolution.replace, rule, "Verified exchange is within policy and replacement stock is available.", auto=True)
+    return _result(Resolution.replace, rule, "Verified exchange is within policy and replacement stock is available.",
+                   auto=True, replacement_product_id=e.requested_exchange_product_id)
 
 
 def _unknown(e: PolicyEvidence, c: Classification) -> PolicyResult | None:
     if c.order_id is None:
+        if not set(c.intents).intersection({"where_is_order", "delivery_estimate", "shipping_issue", "delivery_dispute", "porch_theft",
+                "international_shipping", "refund", "partial_refund", "return", "exchange", "damaged_item",
+                "wrong_item", "replace", "reship", "cancel", "address_change", "duplicate_charge"}):
+            return None
+        if e.account_authenticated and e.candidate_order_ids:
+            return _result(Resolution.reply_only, "ACC-ORD-2",
+                           "Ask which recent order the customer means before taking an order-specific action.",
+                           risks=["order_selection_required"])
+        if e.account_authenticated:
+            return _result(Resolution.reply_only, "ACC-ORD-3",
+                           "No recent order was found; ask the customer for the order number.",
+                           risks=["order_number_required"])
         return _result(Resolution.escalate, "ESC-4", "No order ID is available to verify the request.", risks=["missing_order_id"])
     if e.required_unknowns or e.conflicts:
         details = e.conflicts + e.required_unknowns
         return _result(Resolution.escalate, "ESC-4", "Required evidence is unknown or conflicting: " + ", ".join(details),
                        risks=["incomplete_or_conflicting_evidence"])
-    if e.order_total_cents is None or e.financial_status is None:
+    # A read-only tracking/status question must remain answerable even when
+    # commerce-only facts (payment state or order total) are absent. Those
+    # facts are required before refunds and other financial actions, not to
+    # report a verified fulfillment/tracking status.
+    financial_or_commerce_action = bool(set(c.intents).intersection({
+        "refund", "partial_refund", "return", "exchange", "replace", "reship",
+        "cancel", "address_change", "damaged_item", "wrong_item", "shipping_issue",
+    }))
+    if financial_or_commerce_action and (e.order_total_cents is None or e.financial_status is None):
         return _result(Resolution.escalate, "ESC-4", "Order value or payment status is unknown.",
                        risks=["incomplete_order_evidence"])
     return None
@@ -218,6 +324,11 @@ def _shipment_status_inquiry(e: PolicyEvidence, c: Classification) -> PolicyResu
     if intents.intersection({"refund", "partial_refund", "replace", "reship", "cancel", "address_change"}):
         return None
     if e.tracking_status in {"delivered_disputed", "porch_theft_reported", "customs_delay"}:
+        if (e.tracking_status in {"delivered_disputed", "porch_theft_reported"}
+                and not intents.intersection({"delivery_dispute", "porch_theft"})):
+            return _result(Resolution.reply_only, "SHIP-10",
+                           "Report the verified carrier status while the existing delivery review remains open.",
+                           risks=["delivery_review_pending"])
         return None
     if e.tracking_status is None:
         return None
@@ -231,6 +342,26 @@ def _shipment_status_inquiry(e: PolicyEvidence, c: Classification) -> PolicyResu
         Resolution.reply_only,
         "SHIP-10",
         "Answer the status inquiry from the latest carrier evidence; do not initiate a remedy unless the customer requests one.",
+    )
+
+
+def _delivery_estimate(e: PolicyEvidence, c: Classification) -> PolicyResult | None:
+    """Handle ETA questions as a read-only lookup; absent ETA data is not a handoff trigger."""
+    if "delivery_estimate" not in c.intents:
+        return None
+    if c.order_id is None:
+        return None
+    if set(c.intents).intersection({"refund", "partial_refund", "replace", "reship", "cancel",
+                                    "address_change", "delivery_dispute", "porch_theft", "shipping_issue"}):
+        return None
+    if e.tracking_status in {"delivered_disputed", "porch_theft_reported", "customs_delay"}:
+        return None
+    if e.required_unknowns or e.conflicts:
+        return None
+    return _result(
+        Resolution.reply_only,
+        "SHIP-11",
+        "Provide the latest verified shipment status and any confirmed carrier estimate. If no estimate is present, say it is unavailable; do not invent a date or escalate solely because no estimate exists.",
     )
 
 
@@ -279,6 +410,10 @@ def _item_issue(e: PolicyEvidence, c: Classification) -> PolicyResult | None:
         return _result(Resolution.escalate, "DAM-3", "Item issue exceeds the automatic approval cap.", risks=["high_value"])
     if e.inventory_available is False:
         return _result(Resolution.escalate, "DAM-5", "No replacement stock is available; review an alternative with the customer.")
+    if not intents.intersection({"refund", "partial_refund", "replace", "reship"}):
+        return _result(Resolution.reply_only, "DAM-7",
+                       "The item issue may qualify for one remedy; the customer must choose before any action.",
+                       risks=["remedy_choice_required"])
     rule = "DAM-4" if wrong else "DAM-2"
     reason = "Wrong item qualifies for one replacement." if wrong else "Verified damage qualifies for replacement."
     return _result(Resolution.replace, rule, reason, auto=True)
@@ -291,7 +426,8 @@ def _fulfillment(e: PolicyEvidence, c: Classification) -> PolicyResult | None:
             return None
         if status in {"unfulfilled", "pending"}:
             return _result(Resolution.cancel, "CAN-1", "Unfulfilled order may be cancelled.")
-        return _result(Resolution.reply_only, "CAN-2", "Fulfilled order cannot be cancelled.")
+        return _result(Resolution.reply_only, "CAN-2",
+                       "The order has already been fulfilled or handed to the carrier, so it cannot be cancelled. The customer may request return options after delivery.")
     if "address_change" in c.intents:
         if status is None:
             return None
@@ -304,10 +440,56 @@ def _fulfillment(e: PolicyEvidence, c: Classification) -> PolicyResult | None:
 def evaluate_policy(evidence: PolicyEvidence, classification: Classification, *, now: datetime) -> PolicyResult:
     """Evaluate policy in safety-first order using caller-supplied time context."""
     _ = now
-    for rule in (_identity, _fraud, _already_refunded, _repeat_contact):
-        outcome = rule(evidence)
-        if outcome is not None:
-            return outcome
+    intents = set(classification.intents)
+    if intents.intersection({"greeting", "acknowledgement"}) and not intents.intersection(
+        set(classification.intents) - {"greeting", "acknowledgement"}
+    ):
+        return _result(Resolution.reply_only, "CONV-1", "Respond to the conversational message without account investigation.")
+    if "human_request" in intents:
+        return _result(Resolution.escalate, "ESC-HUMAN-1", "The customer explicitly requested a human support representative.")
+    if (intents == {"replace"}
+            and evidence.tracking_status not in {"stuck", "lost", "returned_to_sender", "in_transit"}):
+        return _result(Resolution.reply_only, "CONV-3",
+                       "A replacement request needs a reason before the correct policy can be selected.",
+                       risks=["replacement_reason_required"])
+    identity = _identity(evidence)
+    if identity is not None:
+        return identity
+    if "replacement_followup" in intents:
+        return _result(Resolution.reply_only, "DAM-8",
+                       "A replacement has already been submitted for this order; do not submit another.",
+                       risks=["replacement_already_submitted"])
+    order_list = _order_list(classification)
+    if order_list is not None:
+        return order_list
+    if evidence.account_authenticated and evidence.requested_order_owned is False:
+        return _result(Resolution.reply_only, "ACC-ORD-6",
+                       "The requested order is not linked to the authenticated account; do not look it up or disclose details.",
+                       risks=["order_not_owned"])
+    fraud = _fraud(evidence, classification)
+    if fraud is not None:
+        return fraud
+    remedy_choice = _remedy_choice(classification)
+    if remedy_choice is not None:
+        repeat_contact = _repeat_contact(evidence, classification)
+        if repeat_contact is not None:
+            return repeat_contact
+        return remedy_choice
+    already_refunded = _already_refunded(evidence, classification)
+    if already_refunded is not None:
+        return already_refunded
+    cancelled_refund = _cancelled_order_refund(evidence, classification)
+    if cancelled_refund is not None:
+        return cancelled_refund
+    repeat_contact = _repeat_contact(evidence, classification)
+    if repeat_contact is not None:
+        return repeat_contact
+    refund_status = _refund_status_inquiry(evidence, classification)
+    if refund_status is not None:
+        return refund_status
+    estimate = _delivery_estimate(evidence, classification)
+    if estimate is not None:
+        return estimate
     unknown = _unknown(evidence, classification)
     if unknown is not None:
         return unknown
@@ -322,5 +504,8 @@ def evaluate_policy(evidence: PolicyEvidence, classification: Classification, *,
                     _refund(evidence) if "refund" in classification.intents else None):
         if outcome is not None:
             return outcome
+    if "other" in classification.intents:
+        return _result(Resolution.reply_only, "CONV-2", "Ask a concise clarification for an unsupported or unclear request.",
+                       risks=["clarification_required"])
     return _result(Resolution.escalate, "ESC-4", "No policy rule safely resolves this request.",
                    risks=["unclassified_request"])

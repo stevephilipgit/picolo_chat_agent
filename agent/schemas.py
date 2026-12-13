@@ -32,6 +32,7 @@ class Customer(BaseModel):
     first_name: str
     last_name: str
     vip_tier: str | None = None
+    refund_count: int = 0
 
 
 class Fulfillment(BaseModel):
@@ -51,9 +52,13 @@ class Order(BaseModel):
     currency: str = "USD"
     financial_status: str
     fulfillment_status: str
+    status: str | None = None
+    cancelled: bool = False
+    cancelled_at: str | None = None
     tracking_number: str | None = None
     tracking_status: str | None = None
     fulfillments: list[Fulfillment] = Field(default_factory=list)
+    line_items: list[dict[str, Any]] = Field(default_factory=list)
     inventory_available: bool | None = None
     exchange_item_unused: bool | None = None
     exchange_original_packaging: bool | None = None
@@ -72,6 +77,8 @@ class TrackingInfo(BaseModel):
     tracking_number: str
     status: str
     events: list[dict[str, Any]]
+    # Only a provider-supplied, explicitly confirmed estimate may be shown as a date.
+    confirmed_delivery_estimate: str | None = None
 
 
 class PolicyCitation(BaseModel):

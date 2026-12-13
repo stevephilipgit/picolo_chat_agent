@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import secrets
 import subprocess
 import sys
 import time
@@ -59,8 +60,8 @@ def run_servers(*, read_dotenv: bool = True) -> int:
         load_env_file(ROOT / ".env")
     # Live model use is the normal app path; explicit shell/.env values take priority.
     os.environ.setdefault("LLM_MODE", "live")
-    os.environ.setdefault("OPERATOR_TOKEN", "picolo-local-operator")
-    os.environ.setdefault("APPROVAL_TOKEN", "picolo-local-approval")
+    os.environ.setdefault("OPERATOR_TOKEN", secrets.token_urlsafe(32))
+    os.environ.setdefault("APPROVAL_TOKEN", secrets.token_urlsafe(32))
     os.environ.setdefault("OPERATOR_NAME", "Support Team")
     os.environ.setdefault("APPROVER_NAME", "Support Approver")
     os.environ.setdefault("AGENT_DATABASE_PATH", "agent_data/customer_sandbox.db")

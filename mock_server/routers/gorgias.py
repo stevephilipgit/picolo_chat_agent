@@ -12,6 +12,7 @@ class NewTicket(BaseModel):
     customer_id: int | None = None
     email: str = Field(min_length=3, max_length=254)
     order_id: int | None = None
+    account_authenticated: bool = False
     subject: str = Field(min_length=1, max_length=180)
 
 

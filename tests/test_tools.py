@@ -60,6 +60,8 @@ def test_read_wrappers_over_real_http(live_mock_server):
         tools = ReadTools(client)
         customer = tools.get_customer("customer1@example.com")
         assert customer.id == 1
+        repeat_refund_customer = tools.get_customer("customer4@example.com")
+        assert repeat_refund_customer.refund_count == 3
         orders = tools.list_orders(customer.id)
         assert len(orders) == 4
         assert any(order.id == 1099 for order in orders)
@@ -82,8 +84,10 @@ def test_write_wrappers_require_keys_and_are_idempotent(live_mock_server):
         first = tools.issue_refund(1001, "refund-key-1001")
         second = tools.issue_refund(1001, "refund-key-1001")
         assert first == second
-        assert tools.create_replacement(1002, "replacement-key").response["status"] == "created"
+        assert tools.create_replacement(1002, "replacement-key").response["status"] == "requested"
         assert tools.cancel_order(1040, "cancel-key").response["cancelled"] is True
+        cancelled = ReadTools(client).get_order(1040)
+        assert cancelled.status == "cancelled" and cancelled.cancelled is True
         assert tools.escalate_ticket(5001, "escalate-key", "policy review").response["status"] == "escalated"
         sent = tools.send_reply(5001, "reply-key", "We are reviewing the shipment.")
         assert sent.response["messages"][-1]["body"] == "We are reviewing the shipment."

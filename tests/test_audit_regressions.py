@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 
 from agent.intents import normalize_intents
+from agent.evidence_rules import count_prior_contacts
 from agent.llm import FakeLLM, ModelSettings
 from agent.nodes.classify import classify
 from agent.nodes.services import NodeServices
@@ -59,6 +60,17 @@ def test_policy_counts_prior_customer_messages_not_support_replies():
     assert result.rule_ids == ["ESC-5"]
 
 
+def test_unrelated_chat_turns_do_not_count_as_repeat_contacts_for_exchange():
+    ticket = {"id": 9020, "order_id": 1102, "messages": [
+        {"from": "customer", "body": "Show my recent orders."},
+        {"from": "customer", "body": "Where is my order now?"},
+        {"from": "customer", "body": "What material is the mug made from?"},
+        {"from": "customer", "body": "Where is order #1001?"},
+        {"from": "customer", "body": "I want to exchange order #1051 for Trail Daypack."},
+    ]}
+    assert count_prior_contacts(ticket, [], 1051, ["exchange"]) == 0
+
+
 def test_policy_detects_tracking_fulfillment_conflict_and_names_it():
     state = policy_state(
         intents=["where_is_order"], body="Where is my order?",
@@ -72,21 +84,29 @@ def test_policy_detects_tracking_fulfillment_conflict_and_names_it():
                for reason in result.reasons)
 
 
-def test_policy_matches_material_faq_fact():
+def test_policy_matches_only_the_requested_products_material_faq_fact():
     state = policy_state(
-        intents=["product_question"], body="What material is it made of?",
+        intents=["product_question"], body="What material is the Everyday Ceramic Mug made from?",
         chunks=[
             PolicyChunk(source="product_faq.md", rule_id="FAQ-1", text="Approved FAQ only."),
             PolicyChunk(source="product_faq.md", rule_id="FAQ-11",
-                        text="[keywords: material materials fabric made cotton stoneware canvas glass] "
-                             "The Cloud Knit Hoodie is organic cotton; the Everyday Ceramic Mug is stoneware; "
-                             "and the Weekend Market Tote is recycled canvas."),
+                        text="[keywords: cloud knit hoodie material materials fabric made cotton] "
+                             "The Cloud Knit Hoodie is made from organic cotton."),
+            PolicyChunk(source="product_faq.md", rule_id="FAQ-14",
+                        text="[keywords: everyday ceramic mug material materials made stoneware] "
+                             "The Everyday Ceramic Mug is stoneware."),
+            PolicyChunk(source="product_faq.md", rule_id="FAQ-15",
+                        text="[keywords: weekend market tote material materials made recycled canvas] "
+                             "The Weekend Market Tote is made from recycled canvas."),
         ],
     )
     result = policy(state, NOW)["policy_result"]
     assert result.resolution == Resolution.reply_only
     assert result.rule_ids == ["FAQ-1"]
-    assert "organic cotton" in result.reasons[0]
+    assert result.reasons == ["The Everyday Ceramic Mug is stoneware."]
+    assert "Cloud Knit Hoodie" not in result.reasons[0]
+    assert "organic cotton" not in result.reasons[0]
+    assert "Weekend Market Tote" not in result.reasons[0]
 
 
 def test_unknown_product_safety_fact_escalates():

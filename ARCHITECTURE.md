@@ -96,6 +96,14 @@ Graph read/write tools still call the separate mock service on port 8000. The
 mock owns `data/picolo.db`, including seeded customers, products, orders,
 tickets, line items, idempotency responses, and the write-call log.
 
+Cancellation writes set a canonical `cancelled` state and append an order
+status-history event. Reads normalize legacy records with `cancelled=true`
+even when old fulfillment or carrier fields still say `shipped`; storefront
+and agent customer views prioritize cancellation. The operator status API
+rejects attempts to move a cancelled order back into fulfillment. Refunds for
+cancelled orders are separately evaluated against payment state and policy;
+escalation never implies that a refund was submitted.
+
 The API also persists per-ticket run status and responses in the agent SQLite
 database. A per-ticket async lock prevents concurrent duplicate runs in one
 API process, and a SQLite primary-key reservation arbitrates duplicate starts
@@ -165,7 +173,12 @@ only, not a quality measure.
   conversation access uses opaque per-conversation capabilities. These
   controls are not production identity, RBAC, tenant authorization, or CSRF
   protections; keep the app loopback-only.
-- Checkout is intentionally disabled. Catalogue and orders are synthetic.
+- Checkout is simulated; catalogue, accounts, and orders are synthetic. Demo
+  account passwords are scrypt-hashed and session tokens are opaque, hashed
+  at rest, and expiring. This is not production identity or account security.
+- Agent order-status simulation writes the commerce order, tracking snapshot,
+  and status history together. It does not connect to a real warehouse or
+  carrier.
 - Reply lint runs before delivery, regenerates once, then falls back to a
   safe template. The mock call log supports audit and unauthorized-write evals.
 - Production use requires authenticated API access, a durable queue and worker

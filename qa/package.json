@@ -1,0 +1,11 @@
+{
+  "name": "picolo-browser-smoke",
+  "private": true,
+  "scripts": {
+    "test:e2e": "node playwright_flows.cjs",
+    "test:live": "node live_customer_journey.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.66.0"
+  }
+}

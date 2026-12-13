@@ -111,11 +111,10 @@
   }
 
   function resetRun() {
-    pipeline.replaceChildren(el('div', 'empty', 'Choose a ticket and run analysis to see node details.'));
-    $('#pipelineCount').textContent = 'Waiting for a run';
+    renderPipeline([], null);
     for (const selector of ['#evidence', '#ruleHit', '#guardrail', '#decision', '#reply', '#action', '#calls']) {
       const target = $(selector);
-      target.replaceChildren(el('span', 'empty', '—'));
+      target.replaceChildren(el('span', 'empty', selector === '#calls' ? 'No call log loaded.' : 'No result yet.'));
     }
     $('#runMeta').textContent = '';
     clearError(errorBanner);
@@ -135,50 +134,76 @@
     } catch (error) { showError(errorBanner, error.message); }
   }
 
-  function renderPipeline(entries) {
+  function renderPipeline(entries, result) {
     pipeline.replaceChildren();
     const audit = entries || [];
-    const grouped = new Map();
-    audit.forEach((entry) => {
-      const key = pipelineNode(entry.node);
-      if (!grouped.has(key)) grouped.set(key, []);
-      grouped.get(key).push(entry);
+    const stages = [
+      { title: 'Request understanding', nodes: ['ingest', 'classify'], hint: 'Ticket content is normalized and categorized.' },
+      { title: 'Investigation', nodes: ['identity'], hint: 'Customer and order identity checks are applied.' },
+      { title: 'Evidence collection', nodes: ['investigate'], hint: 'Order, tracking, and policy evidence is gathered.' },
+      { title: 'Policy evaluation', nodes: ['policy'], hint: 'Relevant policy rules and reasons are recorded.' },
+      { title: 'Guardrail validation', nodes: ['guardrail'], hint: 'The proposed action is checked against safety rules.' },
+      { title: 'Decision and response', nodes: ['decide', 'approval', 'reply'], hint: 'The resolution and customer response are prepared.' },
+      { title: 'Action execution and verification', nodes: ['act', 'audit'], hint: 'Approved actions and recorded outcomes are shown.' },
+    ];
+    const stageTrace = (stage, entry) => {
+      const name = String(entry.node || '');
+      const normalized = pipelineNode(name);
+      return stage.nodes.includes(normalized)
+        || (name.includes(':error') && stage.nodes.includes(name.split(':')[0]));
+    };
+    const globalFailures = audit.filter(entry => {
+      const name = String(entry.node || '');
+      return (name === 'pipeline:error' || name === 'error') && !stages.some(stage => stageTrace(stage, entry));
     });
-    const ordered = [...grouped.entries()]
-      .sort(([a], [b]) => nodes.indexOf(a) - nodes.indexOf(b))
-      .map(([, entries]) => mergeNodeEntries(entries));
-    if (!ordered.length) {
-      pipeline.append(el('div', 'empty', 'This run returned no node trace.'));
-      $('#pipelineCount').textContent = 'No trace entries';
-      return;
-    }
-    ordered.forEach((entry, index) => {
-      const card = el('article', 'node-card');
-      const head = el('div', 'node-head');
-      head.append(el('span', 'node-index', String(index + 1)));
-      head.append(el('span', 'node-name', entry.node));
-      const failed = Boolean(entry.error) || entry.node === 'error';
-      head.append(el('span', `node-state ${failed ? 'error' : 'done'}`, failed ? 'error' : 'complete'));
-      head.append(el('span', 'metric', entry.latency_ms == null ? '— ms' : `${entry.latency_ms} ms`));
-      head.append(el('span', 'metric', entry.model || 'code'));
-      head.append(el('span', 'metric', `${entry.tokens || 0} tok`));
-      card.append(head);
-      const details = el('details');
-      details.append(el('summary', '', 'Input, output and routing details'));
-      const grid = el('div', 'summary-grid');
-      for (const [label, value] of [['INPUT', entry.input_summary], ['OUTPUT', entry.output_summary],
-        ['BRANCH', entry.branch_taken], ['RULE FIRED', Array.isArray(entry.rule_fired) ? entry.rule_fired.join(', ') : entry.rule_fired],
-        ['ERROR', entry.error]]) {
-        const box = el('div', 'summary-box');
-        box.append(el('b', '', label), document.createTextNode(value || '—'));
-        grid.append(box);
+    globalFailures.forEach(entry => pipeline.append(el('div', 'pipeline-alert', entry.error || entry.output_summary || 'The run returned a pipeline-level error.')));
+    let recorded = 0;
+    stages.forEach((stage, index) => {
+      const entriesForStage = audit.filter(entry => stageTrace(stage, entry));
+      recorded += entriesForStage.length ? 1 : 0;
+      const failed = entriesForStage.some(entry => entry.error || String(entry.node).includes(':error') || entry.node === 'error');
+      const blocked = stage.nodes.includes('guardrail') && result?.guardrail?.passed === false;
+      const waitingApproval = stage.nodes.includes('act') && result?.run_status === 'pending';
+      let status = 'waiting';
+      let statusText = 'Waiting';
+      if (failed) { status = 'failed'; statusText = 'Failed'; }
+      else if (blocked) { status = 'blocked'; statusText = 'Blocked'; }
+      else if (waitingApproval) { status = 'waiting'; statusText = 'Waiting for approval'; }
+      else if (entriesForStage.length) { status = 'complete'; statusText = 'Complete'; }
+      else if (result) { status = 'skipped'; statusText = 'Skipped'; }
+
+      const card = el('article', `stage-card stage-${status}`);
+      const head = el('div', 'stage-head');
+      head.append(el('span', 'stage-index', String(index + 1)));
+      head.append(el('span', 'stage-title', stage.title));
+      head.append(el('span', `stage-status status-${status}`, statusText));
+      card.append(head, el('p', 'stage-hint', stage.hint));
+      if (entriesForStage.length) {
+        const metrics = entriesForStage.map(entry => `${entry.node} · ${entry.latency_ms ?? '—'} ms · ${entry.tokens || 0} tokens`).join(' / ');
+        card.append(el('p', 'stage-metrics', metrics));
+        const details = el('details', 'stage-details');
+        details.append(el('summary', '', 'Inspect stage trace'));
+        entriesForStage.forEach(entry => {
+          const trace = el('div', 'stage-trace');
+          trace.append(el('strong', '', entry.node));
+          for (const [label, value] of [['Input', entry.input_summary], ['Output', entry.output_summary],
+            ['Branch', entry.branch_taken], ['Rules', Array.isArray(entry.rule_fired) ? entry.rule_fired.join(', ') : entry.rule_fired],
+            ['Failure', entry.error]]) {
+            if (value) trace.append(el('p', '', `${label}: ${value}`));
+          }
+          details.append(trace);
+        });
+        card.append(details);
+      } else if (waitingApproval) {
+        card.append(el('p', 'stage-note', 'This action stays paused until an approval is recorded.'));
+      } else if (status === 'skipped') {
+        card.append(el('p', 'stage-note', 'No audit entry was returned for this stage.'));
       }
-      details.append(grid);
-      card.append(details);
       pipeline.append(card);
-      if (index < ordered.length - 1) pipeline.append(el('div', 'pipeline-line'));
     });
-    $('#pipelineCount').textContent = `${ordered.length} nodes recorded`;
+    $('#pipelineCount').textContent = result
+      ? `${recorded} of ${stages.length} stages recorded · ${result.run_status || 'processed'}`
+      : 'Waiting for a run';
   }
 
   function renderState(state) {
@@ -274,7 +299,7 @@
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
       });
       renderState(state);
-      renderPipeline(state.audit);
+      renderPipeline(state.audit, state);
       $('#runMeta').replaceChildren(el('span', `tag state-${state.run_status || 'completed'}`, state.run_status || 'completed'), document.createTextNode(` ${Math.round(performance.now() - started)} ms total`));
       await loadCalls();
     } catch (error) {
@@ -306,7 +331,7 @@
               const outcome = await request(`/approvals/${encodeURIComponent(approval.approval_id)}/${action}`, { method: 'POST' });
               if (outcome.run) {
                 renderState(outcome.run);
-                renderPipeline(outcome.run.audit);
+                renderPipeline(outcome.run.audit, outcome.run);
                 await loadCalls();
               }
               await loadApprovals();
@@ -360,6 +385,7 @@
   $('#resetBtn').addEventListener('click', resetSandbox);
   $('#refreshApprovals').addEventListener('click', loadApprovals);
   $('#refreshScorecard').addEventListener('click', loadScorecard);
+  renderPipeline([], null);
   loadStatus();
   loadTickets();
 })();

@@ -1,12 +1,30 @@
 .venv*/
+node_modules/
+**/node_modules/
 __pycache__/
 .pytest_cache/
 *.log
 pytest*_out.txt
 .env
+.env.*
+!.env.example
 *.db
+*.db-*
 data/
 agent_data/
 qa_artifacts/
 evals/recordings/
 *.py[cod]
+
+# Local QA output and generated bundles (keep the QA runners under qa/).
+qa_report/
+screenshots/
+Picolo_AI_Reliability_Iteration_Artifacts.zip
+*_out.txt
+test_check.txt
+
+# Archived planning and scratch artifacts are not part of the runnable app.
+docs/history/
+handoff/
+ui/sandbox.html
+ui/sandbox.js

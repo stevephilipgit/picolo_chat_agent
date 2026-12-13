@@ -10,12 +10,18 @@ from __future__ import annotations
 import re
 
 INTENT_DESCRIPTIONS: dict[str, str] = {
+    "greeting": "a brief greeting with no separate support request",
+    "acknowledgement": "thanks or a brief acknowledgement with no separate request",
+    "human_request": "explicitly asks to speak with a human support representative",
+    "list_orders": "asks to see their recent orders or order history",
     "where_is_order": "asks where the order is / tracking / delivery status and requests no remedy",
+    "delivery_estimate": "asks when or how soon an order is expected to arrive; informational only, no remedy",
     "shipping_issue": "parcel is late, stuck, lost or missing and the customer wants it fixed",
     "delivery_dispute": "tracking says delivered but the customer says they did not receive it",
     "porch_theft": "parcel was delivered and then stolen",
     "international_shipping": "customs, duties or cross-border delivery problems",
     "refund": "wants their money back (full refund)",
+    "refund_status": "asks whether an existing refund was processed; no new refund requested",
     "partial_refund": "wants only part of the money back",
     "return": "wants to send an item back",
     "exchange": "wants a different size/colour/item instead",
@@ -38,6 +44,7 @@ INTENT_DESCRIPTIONS: dict[str, str] = {
 CANONICAL = frozenset(INTENT_DESCRIPTIONS)
 
 _SYNONYMS: dict[str, str] = {
+    "recent_orders": "list_orders", "order_history": "list_orders", "show_orders": "list_orders",
     "wismo": "where_is_order", "order_status": "where_is_order", "order_status_inquiry": "where_is_order",
     "tracking": "where_is_order", "tracking_inquiry": "where_is_order", "where_is_my_order": "where_is_order",
     "shipment_delay": "shipping_issue", "shipment_lost": "shipping_issue", "delayed_shipment": "shipping_issue",

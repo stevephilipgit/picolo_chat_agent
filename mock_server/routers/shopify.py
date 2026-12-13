@@ -38,6 +38,11 @@ class CheckoutPayload(BaseModel):
         return normalized
 
 
+class ReplacementPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    replacement_product_id: int = Field(gt=0)
+
+
 @router.post("/orders")
 def create_order(payload: CheckoutPayload, idempotency_key: str = Header(alias="idempotency-key")):
     if not 8 <= len(idempotency_key) <= 128:
@@ -153,6 +158,8 @@ def refund(order_id: int, idempotency_key: str = Header(alias="idempotency-key")
         if row is None:
             raise HTTPException(404, "Order not found")
         result = json.loads(row["data"])
+        if result.get("deleted_at"):
+            raise HTTPException(404, "Order not found")
         if result["financial_status"] == "refunded":
             raise HTTPException(409, "Order is already refunded")
         response = {"id": 900000 + order_id, "order_id": order_id, "status": "success",
@@ -164,19 +171,74 @@ def refund(order_id: int, idempotency_key: str = Header(alias="idempotency-key")
 
 
 @router.post("/orders/{order_id}/replacements")
-def replacement(order_id: int, idempotency_key: str = Header(alias="idempotency-key")):
+def replacement(order_id: int, payload: ReplacementPayload | None = None,
+                idempotency_key: str = Header(alias="idempotency-key")):
     with store.connect() as db:
         db.execute("BEGIN IMMEDIATE")
         existing = db.execute("SELECT response FROM idempotency WHERE key = ?", (idempotency_key,)).fetchone()
         if existing:
             return json.loads(existing["response"])
-        order = db.execute("SELECT 1 FROM orders WHERE id = ?", (order_id,)).fetchone()
-        if order is None:
+        order = db.execute("SELECT data FROM orders WHERE id = ?", (order_id,)).fetchone()
+        if order is None or json.loads(order["data"]).get("deleted_at"):
             raise HTTPException(404, "Order not found")
-        response = {"id": 700000 + order_id, "order_id": order_id, "status": "created"}
+        prior = db.execute(
+            "SELECT id,replacement_product_id,status,created_at FROM replacement_requests "
+            "WHERE order_id=? ORDER BY id LIMIT 1", (order_id,),
+        ).fetchone()
+        if prior is not None:
+            response = {"id": prior["id"], "replacement_request_id": prior["id"], "order_id": order_id,
+                        "status": prior["status"], "persisted": True,
+                        "processing_started": prior["status"] in {"processing", "fulfilled"},
+                        "fulfilled": prior["status"] == "fulfilled", "created_at": prior["created_at"],
+                        "duplicate_request": True}
+            db.execute("INSERT INTO idempotency(key, response) VALUES (?, ?)",
+                       (idempotency_key, json.dumps(response)))
+            return response
+        replacement_product_id = payload.replacement_product_id if payload is not None else None
+        replacement_product = None
+        if payload is not None:
+            row = db.execute("SELECT data FROM products WHERE id=?", (payload.replacement_product_id,)).fetchone()
+            if row is None:
+                raise HTTPException(404, "Replacement product not found")
+            product = json.loads(row["data"])
+            quantity = int(product.get("inventory_quantity", 0))
+            if quantity <= 0:
+                raise HTTPException(409, "Replacement product is out of stock")
+            product["inventory_quantity"] = quantity - 1
+            db.execute("UPDATE products SET data=? WHERE id=?", (json.dumps(product), payload.replacement_product_id))
+            replacement_product = {"id": product["id"], "name": product["name"]}
+        created_at = datetime.now(timezone.utc).isoformat()
+        cursor = db.execute(
+            "INSERT INTO replacement_requests(order_id,replacement_product_id,status,created_at,idempotency_key) "
+            "VALUES(?,?, 'requested', ?, ?)",
+            (order_id, replacement_product_id, created_at, idempotency_key),
+        )
+        request_id = int(cursor.lastrowid)
+        response = {"id": request_id, "replacement_request_id": request_id, "order_id": order_id,
+                    "status": "requested", "persisted": True, "processing_started": False,
+                    "fulfilled": False, "created_at": created_at}
+        if replacement_product is not None:
+            response["replacement_product"] = replacement_product
         db.execute("INSERT INTO idempotency(key, response) VALUES (?, ?)",
                    (idempotency_key, json.dumps(response)))
     return response
+
+
+@router.get("/orders/{order_id}/replacements")
+def replacement_requests(order_id: int):
+    """Read persisted replacement requests; request creation is not fulfillment."""
+    if store.get("orders", "id", order_id) is None:
+        raise HTTPException(404, "Order not found")
+    with store.connect() as db:
+        rows = db.execute(
+            "SELECT id,order_id,replacement_product_id,status,created_at,idempotency_key "
+            "FROM replacement_requests WHERE order_id=? ORDER BY id",
+            (order_id,),
+        ).fetchall()
+    requests = [{**dict(row), "persisted": True,
+                 "processing_started": row["status"] in {"processing", "fulfilled"},
+                 "fulfilled": row["status"] == "fulfilled"} for row in rows]
+    return {"order_id": order_id, "requests": requests, "count": len(requests)}
 
 
 @router.post("/orders/{order_id}/cancel")
@@ -185,16 +247,50 @@ def cancel(order_id: int, idempotency_key: str = Header(alias="idempotency-key")
         db.execute("BEGIN IMMEDIATE")
         existing = db.execute("SELECT response FROM idempotency WHERE key = ?", (idempotency_key,)).fetchone()
         if existing:
-            return json.loads(existing["response"])
+            response = json.loads(existing["response"])
+            if response.get("cancelled"):
+                response["status"] = "cancelled"
+            return response
         row = db.execute("SELECT data FROM orders WHERE id = ?", (order_id,)).fetchone()
         if row is None:
             raise HTTPException(404, "Order not found")
         result = json.loads(row["data"])
-        if result["fulfillment_status"] == "fulfilled":
+        if result.get("deleted_at"):
+            raise HTTPException(404, "Order not found")
+        now = datetime.now(timezone.utc).isoformat()
+        old = result.get("status") or (
+            "delivered" if result.get("tracking_status") == "delivered" else
+            "shipped" if result.get("fulfillment_status") == "fulfilled" else "processing"
+        )
+        if result.get("cancelled") or old == "cancelled":
+            was_normalized = result.get("status") != "cancelled"
+            result["status"] = "cancelled"
+            result["cancelled"] = True
+            result.setdefault("cancelled_at", now)
+            result.setdefault("status_updated_at", now)
+            db.execute("UPDATE orders SET data = ? WHERE id = ?", (json.dumps(result), order_id))
+            if was_normalized:
+                db.execute(
+                    "INSERT INTO order_status_history(order_id, old_status, new_status, actor, changed_at) "
+                    "VALUES (?, ?, 'cancelled', 'Picolo Support', ?)", (order_id, old, now),
+                )
+            response = result
+            db.execute("INSERT INTO idempotency(key, response) VALUES (?, ?)",
+                       (idempotency_key, json.dumps(response)))
+            return response
+        if (result.get("fulfillment_status") == "fulfilled"
+                or old in {"shipped", "out_for_delivery", "delivered", "returned"}):
             raise HTTPException(409, "Fulfilled orders cannot be cancelled")
-        result["cancelled_at"] = "now"
+        result["status"] = "cancelled"
+        result["status_updated_at"] = now
+        result["cancelled_at"] = now
         result["cancelled"] = True
         db.execute("UPDATE orders SET data = ? WHERE id = ?", (json.dumps(result), order_id))
+        db.execute(
+            "INSERT INTO order_status_history(order_id, old_status, new_status, actor, changed_at) "
+            "VALUES (?, ?, 'cancelled', 'Picolo Support', ?)",
+            (order_id, old, now),
+        )
         db.execute("INSERT INTO idempotency(key, response) VALUES (?, ?)",
                    (idempotency_key, json.dumps(result)))
     return result
@@ -211,6 +307,8 @@ def update_address(order_id: int, body: dict, idempotency_key: str = Header(alia
         if row is None:
             raise HTTPException(404, "Order not found")
         order_data = json.loads(row["data"])
+        if order_data.get("deleted_at"):
+            raise HTTPException(404, "Order not found")
         address = body.get("address")
         if not isinstance(address, dict) or not address:
             raise HTTPException(422, "A non-empty address object is required")

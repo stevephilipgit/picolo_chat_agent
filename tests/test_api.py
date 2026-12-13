@@ -69,6 +69,78 @@ def api_client(runtime):
     return client
 
 
+def test_account_checkout_and_operator_status_flow_share_commerce_data(tmp_path, live_mock, monkeypatch):
+    monkeypatch.setenv("MOCK_API_BASE_URL", live_mock)
+    runtime = RuntimeStub(tmp_path / "account-flow.db", live_mock)
+    client = api_client(runtime)
+    guest_checkout = client.post("/checkout", headers={"Idempotency-Key": "guest-checkout-001"}, json={
+        "customer_name": "Guest Buyer", "email": "guest@example.com",
+        "items": [{"product_id": 2, "quantity": 1}],
+    })
+    assert guest_checkout.status_code == 401
+    assert "log in or create an account" in guest_checkout.json()["detail"].casefold()
+    registered = client.post("/account/register", json={"name": "Account Buyer",
+        "email": "account-buyer@example.com", "password": "safe-password-8"})
+    assert registered.status_code == 200
+    token = registered.json()["access_token"]
+    order = client.post("/checkout", headers={"Authorization": f"Bearer {token}",
+        "Idempotency-Key": "account-checkout-001"}, json={"customer_name": "ignored",
+        "email": "wrong@example.com", "items": [{"product_id": 2, "quantity": 2}]})
+    assert order.status_code == 200
+    assert order.json()["order"]["email"] == "account-buyer@example.com"
+    listed = client.get("/account/orders", headers={"Authorization": f"Bearer {token}"})
+    assert [item["id"] for item in listed.json()] == [order.json()["order"]["id"]]
+    chat = client.post("/conversations", headers={"Authorization": f"Bearer {token}"}, json={})
+    assert chat.status_code == 200
+    assert chat.json()["customer"]["email"] == "account-buyer@example.com"
+    assert chat.json()["conversation"]["order_id"] is None
+    assert "how can i help" in chat.json()["conversation"]["messages"][0]["body"].casefold()
+    order_chat = client.post("/conversations", headers={"Authorization": f"Bearer {token}"},
+                             json={"order_id": order.json()["order"]["id"]})
+    assert order_chat.status_code == 200, order_chat.text
+    assert order_chat.json()["conversation"]["order_id"] == order.json()["order"]["id"]
+    replacement = httpx.post(
+        f"{live_mock}/shopify/orders/{order.json()['order']['id']}/replacements",
+        headers={"idempotency-key": "api-replacement-readback"},
+    )
+    assert replacement.status_code == 200
+    replacement_id = order_chat.json()["conversation"]["id"]
+    readback = client.get(
+        f"/conversations/{replacement_id}/orders/{order.json()['order']['id']}/replacement-requests",
+        headers={"X-Conversation-Token": order_chat.json()["access_token"]},
+    )
+    assert readback.status_code == 200
+    assert readback.json()["requests"][0]["status"] == "requested"
+    assert readback.json()["requests"][0]["processing_started"] is False
+    assert readback.json()["requests"][0]["fulfilled"] is False
+    unauthorized = client.get(
+        f"/conversations/{replacement_id}/orders/1001/replacement-requests",
+        headers={"X-Conversation-Token": order_chat.json()["access_token"]},
+    )
+    assert unauthorized.status_code == 404
+    assert client.post("/conversations", json={"order_id": order.json()["order"]["id"]}).status_code == 422
+    updated = client.patch(f"/operator/orders/{order.json()['order']['id']}/status",
+                           json={"status": "processing"})
+    assert updated.status_code == 200
+    assert client.get("/account/orders", headers={"Authorization": f"Bearer {token}"}).json()[0]["status"] == "processing"
+    order_id = order.json()["order"]["id"]
+    cancelled = httpx.post(f"{live_mock}/shopify/orders/{order_id}/cancel",
+                           headers={"idempotency-key": "account-flow-cancel"})
+    assert cancelled.status_code == 200
+    assert cancelled.json()["status"] == "cancelled"
+    account_readback = client.get("/account/orders", headers={"Authorization": f"Bearer {token}"})
+    assert account_readback.json()[0]["status"] == "cancelled"
+    cannot_reship = client.patch(f"/operator/orders/{order_id}/status", json={"status": "shipped"})
+    assert cannot_reship.status_code == 409
+    order_id = order.json()["order"]["id"]
+    deleted = client.delete(f"/operator/orders/{order_id}")
+    assert deleted.status_code == 200 and deleted.json() == {"order_id": order_id, "deleted": True}
+    assert all(item["id"] != order_id for item in client.get("/operator/orders").json())
+    assert client.get("/account/orders", headers={"Authorization": f"Bearer {token}"}).json() == []
+    assert client.delete(f"/operator/orders/{order_id}").status_code == 404
+    client.close()
+
+
 def test_app_lifespan_closes_owned_runtime_but_not_injected_runtime(tmp_path, monkeypatch):
     monkeypatch.setenv("AGENT_DATABASE_PATH", str(tmp_path / "owned-agent.db"))
     monkeypatch.setenv("LLM_MODE", "fake")
@@ -188,7 +260,8 @@ def test_real_graph_concurrent_duplicate_has_one_mock_write(tmp_path, live_mock)
     writes = httpx.get(f"{live_mock}/_calls").json()
     assert len(writes) == 1
     assert writes[0]["path"] == "/gorgias/tickets/5005/messages"
-    assert len(llm.calls) == 3
+    # CAN-2 is now a deterministic policy reply and does not call the model.
+    assert len(llm.calls) == 2
     runtime.close()
 
 
@@ -347,6 +420,14 @@ def test_internal_operator_apis_are_not_customer_routes(tmp_path):
     assert client.post("/tickets/process", json={"id": 5902}).status_code == 401
 
 
+def test_sandbox_orders_page_is_served_from_the_existing_ui_router(tmp_path):
+    client = TestClient(create_app(RuntimeStub(tmp_path / "sandbox-page.db")))
+    response = client.get("/sandbox")
+    assert response.status_code == 200
+    assert "Sandbox orders" in response.text
+    assert "id=\"orderRows\"" in response.text
+
+
 def test_prepared_scenarios_are_hidden_when_sandbox_flag_is_off(tmp_path, monkeypatch):
     monkeypatch.setenv("SANDBOX_SCENARIOS", "0")
     runtime = RuntimeStub(tmp_path / "scenario-gate.db")
@@ -458,6 +539,11 @@ def test_customer_conversation_approval_updates_the_same_transcript(tmp_path, li
     assert "cancellation request has been completed" in customer_view["messages"][-1]["body"].lower()
     after = httpx.get(f"{live_mock}/_calls").json()
     assert any(call["path"] == "/shopify/orders/1099/cancel" for call in after)
+    cancelled_order = httpx.get(f"{live_mock}/shopify/orders/1099").json()
+    assert cancelled_order["status"] == "cancelled"
+    assert cancelled_order["cancelled"] is True
+    customer_orders = httpx.get(f"{live_mock}/shopify/customers/1/orders").json()
+    assert next(order for order in customer_orders if order["id"] == 1099)["status"] == "cancelled"
     runtime.close()
 
 
@@ -470,7 +556,11 @@ def test_demo_checkout_to_customer_chat_answers_status_with_read_only_tools(
     app = create_app(runtime)
     app.state.mock_url = live_mock
     client = TestClient(app)
-    checkout = client.post("/checkout", headers={"Idempotency-Key": "checkout-chat-turn-0001"}, json={
+    registered = client.post("/account/register", json={"name": "Demo Buyer",
+        "email": "demo-buyer@example.com", "password": "demo-password-8"})
+    assert registered.status_code == 200, registered.text
+    checkout = client.post("/checkout", headers={"Authorization": f"Bearer {registered.json()['access_token']}",
+        "Idempotency-Key": "checkout-chat-turn-0001"}, json={
         "customer_name": "Demo Buyer", "email": "demo-buyer@example.com",
         "items": [{"product_id": 2, "quantity": 1}],
     })
@@ -580,6 +670,23 @@ def test_free_text_handoff_live_queue_takeover_and_human_reply(tmp_path, live_mo
     assert queue_row["status"] == "escalated"
     assert queue_row["latest_customer_message"] == customer_message["body"]
     assert TestClient(app).post(f"/operator/conversations/{conversation_id}/takeover").status_code == 401
+
+    safe_follow_up = client.post(
+        f"/conversations/{conversation_id}/messages", headers=customer_headers,
+        json={"body": "Where is order 1100?", "client_message_id": "free-text-handoff-orders"},
+    )
+    assert safe_follow_up.status_code == 200
+    assert safe_follow_up.json()["assistant"]["body"]
+    followup_state = runtime.inspect_state(ticket_id, thread_id=f"conversation:{conversation_id}:2")
+    assert followup_state.classification.intents == ["where_is_order"]
+    assert followup_state.decision.resolution == "reply_only"
+    assert followup_state.evidence.tracking is not None
+    investigation = next(item for item in followup_state.audit if item.node == "investigate")
+    assert "get_tracking" in investigation.output_summary
+    assert safe_follow_up.json()["conversation"]["status"] == "escalated"
+    operator_detail = client.get(f"/operator/conversations/{conversation_id}").json()
+    assert operator_detail["open_escalation_state"]["decision"]["resolution"] == "escalate"
+    assert operator_detail["open_escalation_trace"]
 
     taken = client.post(f"/operator/conversations/{conversation_id}/takeover", headers=operator_headers)
     assert taken.status_code == 200, taken.text

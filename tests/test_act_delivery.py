@@ -106,3 +106,28 @@ def test_act_paths_are_delivered_and_logged(mock_client, resolution, order_id, e
     if resolution == Resolution.escalate:
         assert calls[0]["body"]["summary"] == "Customer has repeated contacts."
         assert calls[0]["body"]["recommended_action"] == "Review the shipment and contact the customer."
+
+
+def test_reply_delivery_uses_a_stable_idempotency_key_per_customer_turn(mock_client):
+    services = NodeServices(
+        llm=FakeLLM({"reply": ["I checked your order status."] * 3}),
+        read_tools=ReadTools(ClientBridge(mock_client)),
+        settings=ModelSettings(classify="fake", investigate="fake", decide="fake", reply="fake"),
+        writes_enabled=True,
+    )
+    keys = []
+    services.reply_delivery = lambda ticket_id, key, body: (keys.append(key) or {"body": body})
+    first_turn = make_state(Resolution.reply_only)
+    first_turn.ticket.raw["messages"] = [{"from": "customer", "body": "What is my order status?"}]
+    reply(first_turn, services)
+
+    second_turn = first_turn.model_copy(deep=True)
+    second_turn.ticket.raw["messages"].extend([
+        {"from": "support", "body": "Order #1002 is shipped."},
+        {"from": "customer", "body": "Can you check now?"},
+    ])
+    reply(second_turn, services)
+    reply(second_turn, services)
+
+    assert keys[0] != keys[1]
+    assert keys[1] == keys[2], "Retrying a customer turn must reuse its reply idempotency key."

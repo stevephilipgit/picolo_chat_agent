@@ -65,6 +65,12 @@ def _investigate_sync(state: AgentState, services: NodeServices) -> dict:
                 EvidenceFact(source_ref=f"shopify:/orders/{item.id}", value=_json_value(item))
                 for item in result
             )
+        elif tool_name == "list_products":
+            result = services.read_tools.list_products()
+            evidence.products = [
+                EvidenceFact(source_ref=f"shopify:/products/{item['id']}", value=_json_value(item))
+                for item in result
+            ]
         elif tool_name == "get_order":
             order_id = int(arguments["order_id"])
             result = services.read_tools.get_order(order_id)
@@ -115,36 +121,42 @@ def _investigate_sync(state: AgentState, services: NodeServices) -> dict:
             # the ticket's associated customer/order so the identity gate can
             # compare both records and block writes instead of losing the order.
             facts["get_customer"] = {"not_found": True, "email": ticket_email}
-    if state.classification.order_id is None and customer_id is not None:
+    intents = set(state.classification.intents)
+    account_authenticated = state.ticket.raw.get("account_authenticated") is True
+    if customer_id is not None and (state.classification.order_id is None or account_authenticated):
         candidates = call("list_orders", customer_id=customer_id)
         matching = [order for order in candidates if order.email.casefold() == ticket_email.casefold()]
         evidence.orders = [
             EvidenceFact(source_ref=f"shopify:/orders/{item.id}", value=_json_value(item))
             for item in candidates
         ]
-        if len(matching) == 1:
+        if account_authenticated and state.classification.order_id is not None:
+            evidence.requested_order_owned = any(
+                int(order.id) == state.classification.order_id for order in candidates
+            )
+        if state.classification.order_id is None and len(matching) == 1 and "list_orders" not in intents:
             evidence.resolved_order_id = matching[0].id
 
-    intents = set(state.classification.intents)
     needs_contact_history = bool(intents.intersection({
-        "refund", "partial_refund", "duplicate_charge", "chargeback", "legal_threat",
+        "refund", "partial_refund", "duplicate_charge", "chargeback", "legal_threat", "porch_theft", "delivery_dispute",
     }))
     if needs_contact_history and customer_id is not None and calls < max_calls:
         call("get_ticket_history", customer_id=int(customer_id))
     order_id = state.classification.order_id or evidence.resolved_order_id
     order = next((fact.value for fact in evidence.orders
                   if isinstance(fact.value, dict) and fact.value.get("id") == order_id), None)
-    if order_id is not None and order is None and calls < max_calls:
+    if (order_id is not None and order is None and calls < max_calls
+            and evidence.requested_order_owned is not False):
         order_model = call("get_order", order_id=order_id)
         order = _json_value(order_model)
     if order_id is not None and order is not None and calls < max_calls:
         needs_fulfillment = bool(intents.intersection({
-            "where_is_order", "shipping_issue", "refund", "partial_refund", "return", "exchange",
+            "where_is_order", "delivery_estimate", "shipping_issue", "refund", "partial_refund", "return", "exchange",
             "damaged_item", "wrong_item", "cancel", "address_change", "subscription_cancel",
-            "subscription_pause",
+            "subscription_pause", "porch_theft", "delivery_dispute",
         }))
         needs_tracking = bool(intents.intersection({
-            "where_is_order", "shipping_issue", "refund", "partial_refund", "return", "exchange",
+            "where_is_order", "delivery_estimate", "shipping_issue", "refund", "partial_refund", "return", "exchange",
             "damaged_item", "wrong_item", "porch_theft", "international_shipping",
         }))
         if needs_fulfillment and evidence.fulfillment is None:
@@ -152,6 +164,9 @@ def _investigate_sync(state: AgentState, services: NodeServices) -> dict:
         tracking_no = order.get("tracking_number")
         if needs_tracking and tracking_no and evidence.tracking is None and calls < max_calls:
             call("get_tracking", tracking_no=tracking_no)
+
+    if "exchange" in intents and calls < max_calls:
+        call("list_products")
 
     for name in _policy_names(state):
         if calls < max_calls:
@@ -165,7 +180,7 @@ def _investigate_sync(state: AgentState, services: NodeServices) -> dict:
     while True:
         if time.monotonic() - started >= services.investigation_timeout_seconds:
             raise TimeoutError("Investigation exceeded its hard time budget.")
-        available = ["get_customer", "list_orders", "get_order", "get_fulfillment",
+        available = ["get_customer", "list_orders", "get_order", "get_fulfillment", "list_products",
                      "get_tracking", "get_ticket_history", "search_policy"]
         step = services.llm.generate_structured(
             "investigate",
@@ -189,7 +204,9 @@ def _investigate_sync(state: AgentState, services: NodeServices) -> dict:
 def _policy_names(state: AgentState) -> list[str]:
     names = {"escalation"}
     intents = set(state.classification.intents)
-    if intents.intersection({"shipping_issue", "where_is_order", "porch_theft", "international_shipping"}):
+    if "list_orders" in intents:
+        names.add("accounts")
+    if intents.intersection({"shipping_issue", "where_is_order", "delivery_estimate", "porch_theft", "international_shipping"}):
         names.add("shipping")
     if intents.intersection({"refund", "partial_refund", "duplicate_charge", "chargeback"}):
         names.add("refunds")

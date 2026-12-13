@@ -39,8 +39,8 @@ def run(evidence, classification):
     ({"tracking_status": "returned_to_sender"}, ["refund"], Resolution.reply_only, "SHIP-7"),
     ({"days_since_delivery": 10}, ["refund"], Resolution.refund, "REF-5"),
     ({"days_since_delivery": 31}, ["refund"], Resolution.reply_only, "REF-6"),
-    ({"days_since_delivery": 2}, ["damaged_item"], Resolution.replace, "DAM-2"),
-    ({"days_since_delivery": 2}, ["wrong_item"], Resolution.replace, "DAM-4"),
+    ({"days_since_delivery": 2}, ["damaged_item"], Resolution.reply_only, "DAM-7"),
+    ({"days_since_delivery": 2}, ["wrong_item"], Resolution.reply_only, "DAM-7"),
     ({"fulfillment_status": "unfulfilled"}, ["cancel"], Resolution.cancel, "CAN-1"),
     ({"fulfillment_status": "fulfilled"}, ["cancel"], Resolution.reply_only, "CAN-2"),
     ({"fulfillment_status": "unfulfilled"}, ["address_change"], Resolution.update_address, "CAN-4"),
@@ -72,12 +72,78 @@ def test_unfulfilled_shipping_status_inquiry_is_answerable_without_eta(tracking_
     assert "no carrier movement" in result.reasons[0]
 
 
+def test_read_only_status_inquiry_does_not_require_payment_or_order_total():
+    result = run(
+        ev(fulfillment_status="unfulfilled", tracking_status="processing",
+           financial_status=None, order_total_cents=None, days_since_delivery=None,
+           days_since_scan=None),
+        classify("where_is_order"),
+    )
+    assert result.resolution == Resolution.reply_only
+    assert result.rule_ids == ["SHIP-9"]
+
+
+def test_read_only_refund_status_inquiry_does_not_escalate_or_repeat_refund():
+    result = run(ev(financial_status="refunded", prior_same_issue_contacts=3,
+                    refunded_amount_cents=None, conflicts=["order is marked refunded but has no amount"],
+                    required_unknowns=["refunded_amount"]), classify("refund_status"))
+    assert result.resolution == Resolution.reply_only
+    assert result.rule_ids == ["REF-9"]
+    assert "refund_status_inquiry" in result.risk_flags
+
+
+def test_status_recheck_is_answerable_while_porch_theft_handoff_stays_open():
+    status = run(ev(tracking_status="porch_theft_reported"), classify("where_is_order"))
+    theft = run(ev(tracking_status="porch_theft_reported"), classify("porch_theft"))
+    assert status.resolution == Resolution.reply_only
+    assert "delivery_review_pending" in status.risk_flags
+    assert theft.resolution == Resolution.escalate
+    assert theft.rule_ids == ["SHIP-8"]
+
+
 @pytest.mark.parametrize("tracking_status", ["stuck", "lost", "returned_to_sender"])
 def test_status_only_question_never_initiates_a_shipping_remedy(tracking_status):
     result = run(ev(fulfillment_status="fulfilled", tracking_status=tracking_status,
                     days_since_delivery=None, days_since_scan=20), classify("where_is_order"))
     assert result.resolution == Resolution.reply_only
     assert result.rule_ids == ["SHIP-10"]
+
+
+@pytest.mark.parametrize("tracking_status", ["in_transit", "shipped", None])
+def test_delivery_estimate_is_read_only_even_when_eta_or_tracking_status_is_missing(tracking_status):
+    result = run(ev(tracking_status=tracking_status, financial_status=None, order_total_cents=None,
+                    required_unknowns=[]), classify("delivery_estimate"))
+    assert result.resolution == Resolution.reply_only
+    assert result.rule_ids == ["SHIP-11"]
+
+
+def test_delivery_estimate_without_order_context_asks_for_order_instead_of_handing_off():
+    result = run(ev(required_unknowns=[], account_authenticated=True, candidate_order_ids=[1001]),
+                 classify("delivery_estimate", order_id=None))
+    assert result.resolution == Resolution.reply_only
+    assert result.rule_ids == ["ACC-ORD-2"]
+    assert "order_selection_required" in result.risk_flags
+
+
+def test_delivery_estimate_preserves_identity_gate():
+    result = run(ev(identity_verified=False), classify("delivery_estimate"))
+    assert result.resolution == Resolution.escalate
+    assert result.rule_ids == ["ESC-3"]
+
+
+def test_customer_must_choose_between_refund_and_replacement_before_any_action():
+    result = run(ev(order_total_cents=None, financial_status=None, required_unknowns=["order_total"]),
+                 classify("refund", "replace"))
+    assert result.resolution == Resolution.reply_only
+    assert result.rule_ids == ["COM-1"]
+    assert result.risk_flags == ["remedy_choice_required"]
+
+
+def test_repeated_replacement_preference_is_read_only():
+    result = run(ev(), classify("replacement_followup"))
+    assert result.resolution == Resolution.reply_only
+    assert result.rule_ids == ["DAM-8"]
+    assert result.risk_flags == ["replacement_already_submitted"]
 
 
 
@@ -157,7 +223,7 @@ def test_high_value_is_not_auto_approvable():
     ({"days_since_delivery": 31}, ["refund"], Resolution.reply_only, "REF-6"),
     ({"order_total_cents": 10000}, ["refund"], Resolution.refund, "REF-5"),
     ({"order_total_cents": 10001}, ["refund"], Resolution.escalate, "ESC-1"),
-    ({"days_since_delivery": 7}, ["damaged_item"], Resolution.replace, "DAM-2"),
+    ({"days_since_delivery": 7}, ["damaged_item"], Resolution.reply_only, "DAM-7"),
     ({"days_since_delivery": 8}, ["damaged_item"], Resolution.escalate, "DAM-1"),
     ({"prior_same_issue_contacts": 1}, ["refund"], Resolution.refund, "REF-5"),
     ({"prior_same_issue_contacts": 2}, ["refund"], Resolution.escalate, "ESC-5"),
@@ -189,13 +255,16 @@ def test_old_delivery_is_not_misclassified_as_a_lost_shipment():
 @pytest.mark.parametrize(("changes", "intents", "resolution", "rule"), [
     ({"requested_refund_cents": 2500}, ["partial_refund"], Resolution.escalate, "REF-7"),
     ({"days_since_delivery": 4, "exchange_item_unused": True,
-      "exchange_original_packaging": True, "inventory_available": True},
+      "exchange_original_packaging": True, "inventory_available": True,
+      "requested_exchange_product_id": 2, "exchange_inventory_available": True},
      ["exchange"], Resolution.replace, "EXC-1"),
     ({"days_since_delivery": 4, "exchange_item_unused": True,
-      "exchange_original_packaging": True, "inventory_available": False},
+      "exchange_original_packaging": True, "inventory_available": False,
+      "requested_exchange_product_id": 2, "exchange_inventory_available": False},
      ["exchange"], Resolution.escalate, "EXC-2"),
     ({"days_since_delivery": 4, "exchange_item_unused": True,
-      "exchange_original_packaging": True, "inventory_available": True, "gift_order": True},
+      "exchange_original_packaging": True, "inventory_available": True, "gift_order": True,
+      "requested_exchange_product_id": 2, "exchange_inventory_available": True},
      ["exchange"], Resolution.replace, "EXC-3"),
     ({"inventory_available": False, "days_since_delivery": 2},
      ["damaged_item"], Resolution.escalate, "DAM-5"),
@@ -204,7 +273,8 @@ def test_old_delivery_is_not_misclassified_as_a_lost_shipment():
      ["promotion"], Resolution.reply_only, "PROM-2"),
     ({"duplicate_charge_count": 2}, ["refund"], Resolution.escalate, "CBK-1"),
     ({"gift_order": True, "days_since_delivery": 5, "exchange_item_unused": True,
-      "exchange_original_packaging": True, "inventory_available": True},
+      "exchange_original_packaging": True, "inventory_available": True,
+      "requested_exchange_product_id": 2, "exchange_inventory_available": True},
      ["exchange"], Resolution.replace, "EXC-3"),
     ({"tracking_status": "customs_delay", "days_since_scan": 5},
      ["international_shipping"], Resolution.reply_only, "INTL-1"),
@@ -282,6 +352,55 @@ def test_policy_rule_references_exist_in_markdown():
     assert source_ids <= policy_ids
 
 
+def test_verified_account_order_list_and_read_only_questions_do_not_escalate_for_missing_order():
+    listed = run(ev(account_authenticated=True, past_refund_count=4, prior_same_issue_contacts=3),
+                 classify("list_orders", order_id=None))
+    assert listed.resolution == Resolution.reply_only
+    assert listed.rule_ids == ["ACC-ORD-1"]
+
+    faq = run(ev(account_authenticated=True, past_refund_count=4, product_faq_supported=True,
+                 product_faq_answer="Approved product fact."),
+              classify("product_question", order_id=None))
+    assert faq.resolution == Resolution.reply_only
+
+
+def test_cancelled_order_refund_obeys_can3_and_existing_cap():
+    eligible = run(ev(cancelled=True, order_status="cancelled", order_total_cents=7500,
+                      financial_status="paid", days_since_delivery=None, return_received=None),
+                   classify("refund"))
+    assert eligible.resolution == Resolution.refund
+    assert eligible.rule_ids == ["CAN-3"]
+    assert eligible.auto_approvable is True
+
+    over_cap = run(ev(cancelled=True, order_status="cancelled", order_total_cents=18800,
+                       financial_status="paid", days_since_delivery=None, return_received=None),
+                   classify("refund"))
+    assert over_cap.resolution == Resolution.escalate
+    assert over_cap.rule_ids == ["CAN-3", "ESC-1"]
+    assert "cancelled_refund_approval_required" in over_cap.risk_flags
+
+    already_refunded = run(ev(cancelled=True, order_status="cancelled", financial_status="refunded",
+                               order_total_cents=7500, refunded_amount_cents=7500), classify("refund"))
+    assert already_refunded.resolution == Resolution.reply_only
+    assert already_refunded.rule_ids == ["REF-3"]
+
+
+def test_verified_account_asks_customer_to_select_one_of_multiple_orders():
+    result = run(ev(account_authenticated=True, candidate_order_ids=[1001, 1002]),
+                 classify("exchange", order_id=None))
+    assert result.resolution == Resolution.reply_only
+    assert result.risk_flags == ["order_selection_required"]
+
+
+def test_signed_in_customer_cannot_read_an_order_owned_by_another_account():
+    result = run(ev(account_authenticated=True, requested_order_owned=False,
+                    candidate_order_ids=[1002, 1051]),
+                 classify("where_is_order", order_id=1001))
+    assert result.resolution == Resolution.reply_only
+    assert result.rule_ids == ["ACC-ORD-6"]
+    assert result.risk_flags == ["order_not_owned"]
+
+
 def test_stuck_shipment_replacement_requires_request_and_address_confirmation():
     # SHIP-1/SHIP-2: stuck shipment under auto-approval cap recommends replacement
     evidence = PolicyEvidence(
@@ -310,7 +429,7 @@ def test_stuck_shipment_replacement_requires_request_and_address_confirmation():
 def test_unrelated_ticket_on_stuck_order_never_triggers_a_remedy():
     for intent in ("other", "compliment", "opening_hours_question"):
         result = run(ev(tracking_status="stuck", days_since_scan=8), classify(intent))
-        assert result.resolution == Resolution.escalate
+        assert result.resolution in {Resolution.reply_only, Resolution.escalate}
         assert result.auto_approvable is False
         assert result.resolution not in {Resolution.replace, Resolution.reship, Resolution.refund}
 

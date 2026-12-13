@@ -93,6 +93,31 @@ def reset_mock_database(scenario: dict) -> None:
             "INSERT OR REPLACE INTO tickets (id, customer_id, data) VALUES (?, ?, ?)",
             (ticket["id"], ticket.get("customer_id", 1), json.dumps(ticket)),
         )
+        if scenario["id"] == "angry_repeat_contact_1":
+            # The policy counts verified prior customer contacts, not the
+            # customer's unverified count in the latest message. Seed two
+            # earlier same-order refund contacts to support ESC-5.
+            for offset in range(2):
+                prior_id = 6100 + offset
+                prior = {
+                    "id": prior_id,
+                    "customer_id": ticket["customer_id"],
+                    "email": ticket["email"],
+                    "order_id": ticket["order_id"],
+                    "subject": "Refund follow-up",
+                    "status": "closed",
+                    "messages": [{"from": "customer", "body": "I need a refund for this lost parcel."}],
+                }
+                db.execute("INSERT INTO tickets (id, customer_id, data) VALUES (?, ?, ?)",
+                           (prior_id, ticket["customer_id"], json.dumps(prior)))
+        if scenario["id"] == "fraud_signal_1":
+            customer_id = int(ticket["customer_id"])
+            row = db.execute("SELECT data FROM customers WHERE id = ?", (customer_id,)).fetchone()
+            if row is not None:
+                customer = json.loads(row["data"])
+                customer["refund_count"] = 3
+                db.execute("UPDATE customers SET data = ? WHERE id = ?",
+                           (json.dumps(customer), customer_id))
         db.execute("DELETE FROM write_calls")
 
 
@@ -106,13 +131,38 @@ def _configure_scenario_order(db: sqlite3.Connection, scenario: dict) -> None:
     if scenario_id not in {
         "return_1", "return_2", "damaged_1", "damaged_2", "wrong_item_1",
         "cancel_before_fulfillment_1", "address_change_1", "address_change_2",
-        "wismo_lost_2",
+        "wismo_lost_2", "already_refunded_1", "over_cap_1", "conflicting_data_1",
     }:
         return
     row = db.execute("SELECT data FROM orders WHERE id = ?", (order_id,)).fetchone()
     if row is None:
         return
     order = json.loads(row["data"])
+    if scenario_id == "already_refunded_1":
+        order["financial_status"] = "refunded"
+        order["refunded_amount_cents"] = int(order.get("total_price_cents", 0))
+        db.execute("UPDATE orders SET data = ? WHERE id = ?", (json.dumps(order), order_id))
+        return
+    if scenario_id == "over_cap_1":
+        order["total_price_cents"] = 12_000
+        db.execute("UPDATE orders SET data = ? WHERE id = ?", (json.dumps(order), order_id))
+        return
+    if scenario_id == "conflicting_data_1":
+        # Keep order and carrier as separate sources, with contradictory
+        # fulfillment evidence that should trigger the conflict guard.
+        order["fulfillment_status"] = "unfulfilled"
+        tracking_number = order.get("tracking_number")
+        tracking_row = db.execute("SELECT data FROM tracking WHERE tracking_number = ?",
+                                  (tracking_number,)).fetchone()
+        if tracking_row is not None:
+            tracking = json.loads(tracking_row["data"])
+            tracking["status"] = "delivered"
+            tracking["events"] = [{"status": "delivered", "message": "Delivered",
+                                   "timestamp": datetime.now(timezone.utc).isoformat()}]
+            db.execute("UPDATE tracking SET data = ? WHERE tracking_number = ?",
+                       (json.dumps(tracking), tracking_number))
+        db.execute("UPDATE orders SET data = ? WHERE id = ?", (json.dumps(order), order_id))
+        return
     now = datetime.now(timezone.utc)
     if scenario_id in {"return_1", "return_2", "damaged_1", "damaged_2", "wrong_item_1"}:
         tracking_status = "delivered"
@@ -161,7 +211,7 @@ def _apply_scenario_matches(result: dict) -> dict:
         return result
     result["resolution_matched"] = result.get("resolution") == result.get("expected_resolution")
     action = result.get("action")
-    if action == "escalate":
+    if action in {None, "escalate"}:
         action = "none"
     result["action_matched"] = action == result.get("expected_action")
     result["score"] = int(result["resolution_matched"]) + int(result["action_matched"])
@@ -257,7 +307,6 @@ def run_scenario(scenario: dict, llm_mode: str = "fake", llm=None) -> dict:
         llm=llm,
         read_tools=ReadTools(_api_client()),
         settings=settings,
-        confidence_threshold=float(os.getenv("CONFIDENCE_THRESHOLD", "0.80")),
     )
 
     old_agent_path = os.environ.get("AGENT_DATABASE_PATH")

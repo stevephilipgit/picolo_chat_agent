@@ -125,6 +125,7 @@ class LLMUsage:
     input_tokens: int
     output_tokens: int
     latency_ms: int
+    provider: str = "unknown"
 
 
 class AnthropicLLM:
@@ -328,10 +329,11 @@ class GroqLLM:
     """OpenAI-compatible Groq provider with 429 backoff support."""
 
     def __init__(self, api_key: str | None = None, model: str | None = None,
-                 fast_model: str | None = None) -> None:
+                 fast_model: str | None = None, provider_label: str = "groq-primary") -> None:
         if openai is None:
             raise LLMCallError("Install openai to use Groq provider.")
         self._api_key = api_key or os.getenv("GROQ_API_KEY")
+        self.provider_label = provider_label
         self._model = model or os.getenv("GROQ_MODEL_MAIN") or os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
         self._fast_model = fast_model or os.getenv("GROQ_MODEL_FAST", "openai/gpt-oss-20b")
         self._timeout = float(os.getenv("LLM_REQUEST_TIMEOUT_SECONDS", "20"))
@@ -577,7 +579,8 @@ class GroqLLM:
             input_tokens = int(getattr(usage, "prompt_tokens", 0) or 0)
             output_tokens = int(getattr(usage, "completion_tokens", 0) or 0)
         entry = LLMUsage(task=task, model=model, input_tokens=input_tokens,
-                         output_tokens=output_tokens, latency_ms=latency_ms or 0)
+                         output_tokens=output_tokens, latency_ms=latency_ms or 0,
+                         provider=self.provider_label)
         with self._usage_lock:
             self.usage.append(entry)
         logger.info(
@@ -766,21 +769,36 @@ def build_llm(mode: str | None = None) -> LLM:
 
     provider = os.getenv("LLM_PROVIDER", "groq").lower()
 
-    def make(model: str | None = None, fast_model: str | None = None) -> LLM | None:
+    def make(model: str | None = None, fast_model: str | None = None,
+             api_key: str | None = None, provider_label: str = "groq-primary") -> LLM | None:
         if provider == "anthropic":
             return AnthropicLLM() if os.getenv("ANTHROPIC_API_KEY") else None
         if provider != "groq":
             raise ValueError(f"Unknown LLM_PROVIDER: {provider}")
-        return GroqLLM(model=model, fast_model=fast_model) if os.getenv("GROQ_API_KEY") else None
+        selected_key = api_key or os.getenv("GROQ_API_KEY")
+        return GroqLLM(api_key=selected_key, model=model, fast_model=fast_model,
+                       provider_label=provider_label) if selected_key else None
 
     primary = make()
     if primary is None:
-        logger.warning("LLM_MODE=%s but no %s API key; trying replay cache", mode, provider)
-        return FallbackLLM([ReplayLLM()])
+        fallback_key = os.getenv("GROQ_API_KEY_FALLBACK") if provider == "groq" else None
+        backup_model = os.getenv("GROQ_MODEL_BACKUP", "openai/gpt-oss-20b")
+        primary = make(backup_model, os.getenv("GROQ_MODEL_FAST", "openai/gpt-oss-20b"),
+                       fallback_key, "groq-fallback") if fallback_key else None
+        if primary is None:
+            logger.warning("LLM_MODE=%s but no %s API key; trying replay cache", mode, provider)
+            return FallbackLLM([ReplayLLM()])
+        logger.warning("LLM_MODE=%s using configured Groq fallback key as primary", mode)
+        if mode == "record":
+            return RecordingLLM(primary)
+        return FallbackLLM([primary, ReplayLLM()])
     if mode == "record":
         return RecordingLLM(primary)
     backup_model = os.getenv("GROQ_MODEL_BACKUP", "openai/gpt-oss-20b")
-    secondary = make(backup_model, backup_model) if backup_model else None
+    fallback_key = os.getenv("GROQ_API_KEY_FALLBACK") if provider == "groq" else None
+    secondary_key = fallback_key or os.getenv("GROQ_API_KEY")
+    secondary_label = "groq-fallback" if fallback_key else "groq-backup-model"
+    secondary = make(backup_model, backup_model, secondary_key, secondary_label) if backup_model else None
     chain: list[LLM] = [primary]
     if secondary is not None and secondary is not primary:
         chain.append(secondary)

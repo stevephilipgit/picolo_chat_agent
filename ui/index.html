@@ -4,9 +4,6 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Picolo | Support agent</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
     :root{color-scheme:light;--ink:#17251f;--muted:#75827a;--line:#e2e9e3;--paper:#f4f7f3;--white:#fff;--green:#147d55;--pale:#e8f5ee;--amber:#986000;--red:#b63838;--mono:'DM Mono',monospace;--sans:'DM Sans',sans-serif}
     *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:14px var(--sans)}button,input,select,textarea{font:inherit}button{cursor:pointer}button:disabled{opacity:.5;cursor:wait}
@@ -16,29 +13,66 @@
     @media(max-width:850px){.layout{grid-template-columns:1fr;padding:18px 14px;gap:12px}.nav{position:static;flex-direction:row;overflow:auto}.nav button{white-space:nowrap}.controls{grid-template-columns:1fr 1fr}.node-head{grid-template-columns:24px 1fr auto auto}.metric:nth-last-child(-n+2){display:none}.panels{grid-template-columns:1fr}.panel.full{grid-column:auto}.topbar{padding:0 16px}}
     .page-links{display:flex;gap:16px;white-space:nowrap}.page-links a{color:#59685f;font-size:11px;text-decoration:none}.page-links a[aria-current="page"]{color:#18543c;font-weight:700}@media(max-width:850px){.page-links{display:none}}
   </style>
+  <style>
+    /* Workspace layout refinements */
+    :root{--ink:#1c2923;--muted:#68766e;--line:#e1e8e2;--paper:#f5f7f4;--green:#176b4b;--pale:#e8f2eb}
+    body{font-family:Inter,'DM Sans',Arial,sans-serif;color:var(--ink)}
+    .topbar{height:auto;min-height:72px;gap:18px;padding:12px max(20px,calc((100vw - 1440px)/2));}
+    .brand{white-space:nowrap}.top-right{gap:14px;min-width:0}
+    .page-links{align-items:center;gap:4px!important;padding:4px;background:#f4f6f3;border:1px solid var(--line);border-radius:10px}
+    .page-links a{padding:9px 11px;border-radius:7px;font-size:12px!important}
+    .page-links a[aria-current="page"]{background:white;box-shadow:0 1px 3px #17251f14}
+    .layout{max-width:1440px;grid-template-columns:210px minmax(0,1fr);gap:32px;padding:34px clamp(20px,3vw,44px)}
+    .nav{top:96px;padding:8px;border:1px solid var(--line);border-radius:12px;background:#fff;box-shadow:0 2px 8px #173e3008}
+    .nav button{border-radius:8px;padding:12px 13px;font-size:13px}
+    .nav button.active{background:#e8f2eb;color:#17583e}
+    .main{min-width:0}.page-head{align-items:center;margin:2px 0 24px;gap:16px}
+    .page-head h1{font-size:30px;letter-spacing:-1px}.page-head p{font-size:14px}
+    .card{border-radius:12px;padding:21px;margin-bottom:16px;box-shadow:0 2px 8px #173e3008}
+    .card-title{font-size:15px;margin-bottom:16px}
+    .controls{grid-template-columns:minmax(180px,1fr) minmax(250px,1.45fr) auto auto;gap:12px}
+    .field{min-width:0}.field label{font-size:11px;letter-spacing:.02em}
+    .field select,.field input,.field textarea{min-height:44px;border-radius:8px}
+    .btn{min-height:44px;border-radius:8px;padding:10px 16px}
+    .pipeline{gap:9px}.node-card{border-radius:10px}
+    .node-head{grid-template-columns:28px minmax(100px,1fr) auto auto auto auto;gap:10px;padding:12px 15px}
+    .node-name{font-size:13px}.metric,.node-state{font-size:11px}
+    .panels{gap:16px}.panel{min-height:140px}
+    .kv{grid-template-columns:minmax(105px,.4fr) minmax(0,1fr);font-size:13px;padding:8px 0}
+    .call{font-size:11px;padding:11px;border-radius:8px}
+    .table th,.table td{padding:12px;font-size:13px}
+    button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #6b9b79;outline-offset:2px}
+    @media(max-width:1100px){.topbar{flex-wrap:wrap}.top-right{flex:1;justify-content:flex-end}.layout{grid-template-columns:180px minmax(0,1fr);gap:20px}.controls{grid-template-columns:1fr 1.4fr}.controls .btn{width:100%}.node-head{grid-template-columns:26px minmax(90px,1fr) auto auto}.metric:nth-last-child(-n+2){display:none}}
+    @media(max-width:850px){.topbar{position:relative;align-items:flex-start}.top-right{flex-wrap:wrap;justify-content:flex-start}.page-links{display:flex!important;max-width:100%;overflow:auto}.layout{grid-template-columns:1fr;padding:20px 16px;gap:16px}.nav{position:static;flex-direction:row;overflow-x:auto;scrollbar-width:thin;padding:5px}.nav button{white-space:nowrap;padding:10px 13px}.page-head{margin-bottom:18px}.controls{grid-template-columns:1fr 1fr}.panels{grid-template-columns:1fr 1fr}.panel.full{grid-column:1/-1}}
+    @media(max-width:560px){.topbar{padding:12px 14px}.top-right{gap:8px}.brand{font-size:16px}.page-links{order:3;width:100%;justify-content:flex-start}.mode,.health{font-size:10px}.layout{padding:16px 12px}.page-head{align-items:flex-start;flex-direction:column}.page-head h1{font-size:26px}.controls{grid-template-columns:1fr}.controls .btn{width:100%}.panels{grid-template-columns:1fr}.panel.full{grid-column:auto}.node-head{grid-template-columns:25px minmax(0,1fr) auto;gap:8px}.node-head .metric{display:none}.summary-grid{grid-template-columns:1fr}.card{padding:16px}.score-big{font-size:32px}.table{min-width:560px}.card:has(.table){overflow-x:auto}}
+  </style>
+  <link rel="stylesheet" href="/ui/workspace.css">
   <script src="app.js" defer></script>
 </head>
 <body>
 <div class="shell">
-  <header class="topbar"><div class="brand"><span class="brand-mark">P</span>picolo <span style="font-weight:400;color:#849087">/ workspace</span></div><div class="top-right"><nav class="page-links" aria-label="Picolo pages"><a href="/">Shop</a><a href="/operator">Support inbox</a><a href="/ui/" aria-current="page">Agent workspace</a></nav><span id="modeBadge" class="mode">checking</span><span id="healthBadge" class="health">connecting</span></div></header>
+  <header class="topbar"><div class="brand"><span class="brand-mark">P</span>picolo <span style="font-weight:400;color:#849087">/ workspace</span></div><div class="top-right"><nav class="page-links" aria-label="Picolo pages"><a href="/">Shop</a><a href="/operator">Support inbox</a><a href="/sandbox">Sandbox</a><a href="/ui/" aria-current="page">Agent workspace</a></nav><span id="modeBadge" class="mode">checking</span><span id="healthBadge" class="health">connecting</span></div></header>
   <div class="layout">
     <nav class="nav" aria-label="Main navigation"><button class="active" data-page="run">Run ticket</button><button data-page="approvals">Approvals <span id="approvalCount"></span></button><button data-page="scorecard">Scorecard</button></nav>
     <main class="main">
       <section id="runPage">
-        <div class="page-head"><div><div class="eyebrow">Resolution workspace</div><h1>Ticket analysis</h1><p>Run a ticket through the policy driven support pipeline.</p></div><div id="runMeta" class="run-meta"></div></div>
+        <div class="page-head"><div><div class="eyebrow">Agent workspace</div><h1>Ticket analysis</h1><p>Inspect the evidence, policy checks, and action taken for a support ticket.</p></div><div id="runMeta" class="run-meta"></div></div>
         <div id="errorBanner" class="error hidden" role="alert"></div>
-        <div class="card"><h2 class="card-title">Choose a ticket</h2><div class="controls">
-          <div class="field"><label for="ticketSelect">SEEDED TICKETS</label><select id="ticketSelect"><option value="">Loading tickets…</option></select></div>
-          <div class="field"><label for="customTicket">OR ENTER A CUSTOM TICKET JSON</label><input id="customTicket" placeholder='{"id": 9001, "subject": "...", "email": "...", "messages": [{"from":"customer","body":"..."}]}'></div>
-          <button id="runBtn" class="btn">Run analysis</button><button id="resetBtn" class="btn secondary">Reset sandbox</button>
-        </div></div>
-        <div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><h2 class="card-title" style="margin:0">Pipeline</h2><span id="pipelineCount" class="empty">Waiting for a run</span></div><div id="pipeline" class="pipeline" style="margin-top:15px"><div class="empty">Choose a ticket and run analysis to see node details.</div></div></div>
-        <div class="panels">
+        <section class="card ticket-controls">
+          <div class="section-heading"><div><h2 class="card-title">Choose a ticket</h2><p class="section-help">Select a prepared ticket or provide your own JSON.</p></div></div>
+          <div class="controls">
+            <div class="field seeded-field"><label for="ticketSelect">SEEDED TICKET</label><select id="ticketSelect"><option value="">Loading tickets…</option></select></div>
+            <div class="field custom-field"><label for="customTicket">CUSTOM TICKET JSON</label><textarea id="customTicket" rows="2" placeholder='{"id": 9001, "subject": "...", "email": "...", "messages": [{"from":"customer","body":"..."}]}'></textarea></div>
+            <div class="run-actions"><button id="runBtn" class="btn">Run analysis</button><button id="resetBtn" class="btn secondary">Reset sandbox</button></div>
+          </div>
+        </section>
+        <section class="card execution-card"><div class="section-heading"><div><h2 class="card-title">Execution pipeline</h2><p class="section-help">Stages are marked from the returned audit trace.</p></div><span id="pipelineCount" class="run-count">Waiting for a run</span></div><div id="pipeline" class="pipeline" aria-live="polite"></div></section>
+        <div class="panels analysis-panels">
           <div class="card panel"><h2 class="card-title">Evidence</h2><div id="evidence" class="empty">Evidence appears after a run.</div></div>
-          <div class="card panel"><h2 class="card-title">Policy rule hit</h2><div id="ruleHit" class="empty">—</div></div>
-          <div class="card panel"><h2 class="card-title">Guardrail</h2><div id="guardrail" class="empty">—</div></div>
-          <div class="card panel"><h2 class="card-title">Decision and reply</h2><div id="decision" class="empty">—</div><div id="reply" style="margin-top:12px"></div></div>
-          <div class="card panel full"><h2 class="card-title">Action and mock call log</h2><div id="action" class="empty">—</div><div id="calls" class="empty" style="margin-top:10px">No calls loaded.</div></div>
+          <div class="card panel"><h2 class="card-title">Policy rule hit</h2><div id="ruleHit" class="empty">No policy result yet.</div></div>
+          <div class="card panel"><h2 class="card-title">Guardrail</h2><div id="guardrail" class="empty">No guardrail result yet.</div></div>
+          <div class="card panel"><h2 class="card-title">Decision and reply</h2><div id="decision" class="empty">No decision yet.</div><div class="analysis-subsection"><h3>Customer reply</h3><div id="reply" class="empty">A reply appears after a run.</div></div></div>
+          <div class="card panel full"><h2 class="card-title">Action and mock call log</h2><div id="action" class="empty">No action yet.</div><div class="analysis-subsection"><h3>Recorded calls</h3><div id="calls" class="empty">No call log loaded.</div></div></div>
         </div>
       </section>
       <section id="approvalsPage" class="hidden"><div class="page-head"><div><div class="eyebrow">Human review</div><h1>Pending approvals</h1><p>Revalidation runs before an approved action is written.</p></div><button id="refreshApprovals" class="btn secondary">Refresh</button></div><div id="approvalError" class="error hidden" role="alert"></div><div id="approvalList" class="card"><span class="empty">Loading approvals…</span></div></section>

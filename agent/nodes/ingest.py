@@ -6,8 +6,10 @@ def ingest(state: AgentState) -> dict:
     raw = state.ticket.raw
     messages = raw.get("messages", [])
     customer_text = [str(message.get("body", "")) for message in messages
-                     if message.get("from") in {"customer", "user"}]
-    body = "\n".join(text for text in customer_text if text.strip())
+                     if message.get("from") in {"customer", "user"} and str(message.get("body", "")).strip()]
+    # Classify the current turn, not the entire thread. Full history remains in
+    # raw.messages for evidence such as a prior confirmation prompt.
+    body = customer_text[-1] if customer_text else ""
     if not body:
         body = str(raw.get("body", raw.get("description", "")))
     normalized = NormalizedTicket(

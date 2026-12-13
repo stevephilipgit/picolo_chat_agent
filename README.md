@@ -47,13 +47,25 @@ existing shell variables take precedence. The application itself does not
 read `.env`. Environment variable names and safe defaults are listed in
 `.env.example`. Data defaults to `data/picolo.db` and `agent_data/agent.db`.
 
+The storefront supports demo customer accounts with scrypt-hashed passwords,
+opaque expiring sessions, account-scoped order listing, and checkout linked to
+the signed-in customer. Guest checkout and verified guest support remain
+available. The support console's order simulator writes status and status
+history to the commerce mock database and synchronizes its tracking record, so
+the storefront and agent order lookup see the same latest status. These demo
+credentials and session controls are not production identity or account
+security. Cancellation is a canonical terminal order state: customer views
+prioritize it over stale fulfillment/carrier fields, and operator status
+changes cannot put a cancelled order back into fulfillment.
+
 The storefront uses the configured provider for customer conversations; the
 normal launcher defaults to `LLM_MODE=live`. FakeLLM scripts are used only by
-tests and plumbing evaluations. The local launcher supplies `OPERATOR_TOKEN`, `APPROVAL_TOKEN`,
-`OPERATOR_NAME`, and `APPROVER_NAME` defaults when they are not already in the
-shell or `.env`. The browser does not ask for or store these values; the API
-applies them only to loopback requests. Change them in the server environment
-for a private demo. This is not production authentication.
+tests and plumbing evaluations. The local launcher supplies loopback-only
+demo defaults for `OPERATOR_TOKEN`, `APPROVAL_TOKEN`, `OPERATOR_NAME`, and
+`APPROVER_NAME` when they are unset. Set unique values in ignored `.env`
+before exposing either API beyond loopback. The browser does not ask for or
+store these values; the API applies them only to loopback requests. This is
+not production authentication.
 Verified guests start with email and order number; the browser receives
 conversation-scoped access tokens and stores the transcript server-side. These
 are local controls, not production identity, RBAC, or tenant auth.
@@ -68,8 +80,8 @@ the two-server scripts above.
 
 | Service | Endpoints |
 |---|---|
-| Agent customer API | GET `/catalog`; POST `/checkout`, `/conversations`; GET `/conversations/{id}` and `/status`; POST `/conversations/{id}/messages`; GET `/customers/{id}/workspace` |
-| Agent operator API | GET `/operator/conversations`, `/operator/conversations/{id}`, `/operator/calls`; POST `/operator/conversations/{id}/takeover` and `/messages`; POST `/tickets/process`; GET `/tickets`, `/tickets/{id}/trace`, `/approvals`, `/evals/scorecard` |
+| Agent customer API | GET `/catalog`; POST `/account/register`, `/account/login`, `/checkout`, `/conversations`; GET `/account/profile`, `/account/orders`, `/conversations/{id}` and `/status`; POST `/conversations/{id}/messages`; GET `/customers/{id}/workspace` |
+| Agent operator API | GET `/operator/conversations`, `/operator/conversations/{id}`, `/operator/orders`, `/operator/calls`; PATCH `/operator/orders/{id}/status`; POST `/operator/conversations/{id}/takeover` and `/messages`; POST `/tickets/process`; GET `/tickets`, `/tickets/{id}/trace`, `/approvals`, `/evals/scorecard` |
 | Agent UI | `/` storefront/chat; `/operator` support inbox; `/ui/` engineering workbench |
 | Shopify mock | GET `/shopify/products`, customers, orders, and fulfillments; idempotent POST order creation, refund, replacement, cancel, and address writes |
 | Carrier mock | GET `/carrier/tracking/{tracking_no}` |
@@ -78,7 +90,7 @@ the two-server scripts above.
 
 ## Evals
 
-Run all 40 scripted cases through the real graph and mock APIs after starting
+Run all currently configured scripted cases through the real graph and mock APIs after starting
 the two development servers with the command above. The runner and mock
 service use the same default mock database path:
 
@@ -89,8 +101,10 @@ usage does not measure a provider, and its accuracy is not evidence of live
 model quality. A failed graph run counts as failed, never as a correct
 escalation. Unauthorized writes are counted from the mock server call log.
 
-Latest measured FakeLLM scorecard (2026-12-12; isolated mock database;
-40 completed, 0 failed):
+The repository includes a recorded FakeLLM plumbing scorecard (2026-12-12;
+isolated mock database; 40 completed, 0 failed). Re-run the command to validate
+current code and refresh the local scorecard; the historical result is not a
+live-model quality claim:
 
 | Metric | Measured value |
 |---|---:|
@@ -158,8 +172,10 @@ Set `LLM_MODE=replay` in the shell before starting the servers to avoid live
 provider calls. Replay only works for prompts with matching cached responses;
 uncached tickets safely escalate. To use Groq, set `GROQ_API_KEY` in the
 server's shell environment, or put it in local `.env` and start through the
-development scripts. See [the prepared recording commands](docs/recording_run.md)
-for batches of five and the Groq quota-header command.
+development scripts. Optionally set `GROQ_API_KEY_FALLBACK` to a second Groq
+account; the runtime tries it with `GROQ_MODEL_BACKUP` after primary provider
+failure. See [the prepared recording commands](docs/recording_run.md) for batches
+of five and the Groq quota-header command.
 
 ## Limits and production path
 
@@ -194,7 +210,15 @@ for batches of five and the Groq quota-header command.
 | Empathy/style | LLM-drafted, variable quality | Deterministic template replies |
 | Decision confidence | LLM-provided confidence score | Diagnostic only; it is not calibrated and never gates an action |
 
-See ARCHITECTURE.md for the system architecture and Mermaid diagrams. Keep its component descriptions and diagrams synchronized with future architectural changes.
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the current system architecture and Mermaid diagrams. In brief, the browser pages share the agent FastAPI process; a LangGraph runtime applies identity checks, read-only evidence gathering, deterministic policy, decision constraints and guardrails before any write. Approval resumes re-fetch evidence and rerun policy; human-owned conversations remain in the same transcript. Shopify/Gorgias/carrier are local mock services, and cancellation status/history are persisted in their shared commerce database. Keep the architecture document synchronized with future changes.
+
+## Reliability and safety behavior
+
+- Policy outcomes are deterministic and enforced by code-level guardrails. The model may explain or classify a request, but it cannot grant a write the policy disallows.
+- Missing policy or insufficient evidence routes to a human. Customer replies distinguish a completed action from an approval request, handoff, or recorded request.
+- Refunds, cancellations and replacements use idempotency keys in the mock integration. Refund claims are based on payment records; escalation does not submit a refund.
+- Cancelled orders remain cancelled in account views even when legacy fulfillment or tracking fields are stale. A later operator attempt to re-ship a cancelled order is rejected.
+- All commerce and helpdesk integrations in this repository are synthetic local mocks. No real customer or financial operation is performed.
 
 ## Phase 1 state flow
 

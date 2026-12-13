@@ -28,10 +28,13 @@ class WriteTools:
         )
         return WriteResult(response=response)
 
-    def create_replacement(self, order_id: int, idempotency_key: str) -> WriteResult:
+    def create_replacement(self, order_id: int, idempotency_key: str,
+                           replacement_product_id: int | None = None) -> WriteResult:
+        payload = ({"replacement_product_id": replacement_product_id}
+                   if replacement_product_id is not None else None)
         response = self.client.request_json(
             "POST", f"/shopify/orders/{order_id}/replacements",
-            headers=self._headers(idempotency_key),
+            headers=self._headers(idempotency_key), json=payload,
         )
         return WriteResult(response=response)
 

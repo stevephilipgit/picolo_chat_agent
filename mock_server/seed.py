@@ -12,7 +12,7 @@ def seed_database(path: str | None = None) -> None:
     now = datetime.now(timezone.utc)
     init_db(path)
     with connect(path) as db:
-        for table in ("customers", "orders", "tickets", "tracking", "products", "idempotency", "write_calls"):
+        for table in ("account_sessions", "account_credentials", "order_status_history", "customers", "orders", "tickets", "tracking", "products", "idempotency", "replacement_requests", "write_calls"):
             db.execute(f"DELETE FROM {table}")
         products = [
             {"id": 1, "name": "Cloud Knit Hoodie", "category": "Apparel", "price_cents": 6800,
@@ -29,6 +29,7 @@ def seed_database(path: str | None = None) -> None:
              "description": "A light, weather-ready pack for everyday exploring.", "image": "/ui/images/trail-daypack.svg", "color": "Forest"},
         ]
         for product in products:
+            product.setdefault("inventory_quantity", 10)
             db.execute("INSERT INTO products VALUES (?, ?)", (product["id"], json.dumps(product)))
         customers = []
         for i in range(1, 22):
@@ -190,6 +191,7 @@ def seed_database(path: str | None = None) -> None:
         for offset, (order_id, customer_id, tracking_status, age_days, fields, ticket_fields,
                      subject, body, scenario_tag) in enumerate(extended):
             email = customers[customer_id - 1]["email"]
+            product = products[(order_id - 1) % len(products)]
             order = {
                 "id": order_id, "customer_id": customer_id, "email": email,
                 "created_at": (now - timedelta(days=max(age_days, 1))).isoformat(),
@@ -197,6 +199,8 @@ def seed_database(path: str | None = None) -> None:
                 "financial_status": "paid",
                 "fulfillment_status": fields.pop("fulfillment_status", "fulfilled"),
                 "tracking_number": f"MOCK{order_id}", "tracking_status": tracking_status,
+                "line_items": [{"product_id": product["id"], "name": product["name"], "quantity": 1,
+                                "price_cents": product["price_cents"], "image": product["image"]}],
                 **fields,
             }
             db.execute("INSERT INTO orders VALUES (?, ?, ?)", (order_id, customer_id, json.dumps(order)))

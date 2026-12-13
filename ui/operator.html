@@ -5,43 +5,43 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Picolo Support Operations</title>
   <link rel="stylesheet" href="/ui/operator.css">
-  <style>.op-pages{display:flex;gap:16px;white-space:nowrap}.op-pages a,.page-links a{color:#59685f;font-size:11px;text-decoration:none}.op-pages a[aria-current="page"],.page-links a[aria-current="page"]{color:#18543c;font-weight:700}.button.secondary{background:#eef1eb;color:#405447;border:1px solid #dce3da}.button.secondary:hover{background:#e1e8df}@media(max-width:950px){.op-pages{flex-wrap:wrap;gap:10px}}</style>
   <script src="/ui/operator.js" defer></script>
 </head>
 <body>
   <header class="op-header">
     <a href="/" class="op-brand"><span>p.</span> picolo <small>support operations</small></a>
-    <nav class="op-pages" aria-label="Picolo pages"><a href="/">Shop</a><a href="/operator" aria-current="page">Support inbox</a><a href="/ui/">Agent workspace</a></nav>
-    <div class="op-auth"><span id="operatorIdentity" class="quiet">Local support operator</span>
-      <button id="resetSandbox" class="button secondary" type="button">Reset sandbox</button>
-      <button id="connect" class="button">Refresh queue</button></div>
+    <nav class="op-pages" aria-label="Picolo pages"><a href="/">Shop</a><a href="/operator" aria-current="page">Support inbox</a><a href="/sandbox">Sandbox</a><a href="/ui/">Agent workspace</a></nav>
+    <div class="op-auth">
+      <span id="connectionStatus" class="pill connection-pill">Not connected</span>
+      <button id="resetSandbox" class="button secondary icon-button" type="button" aria-label="Reset sandbox" title="Reset sandbox"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 2.64-6.36L3 8"/><path d="M3 3v5h5"/></svg><span class="sr-only">Reset sandbox</span></button>
+      <button id="connect" class="button icon-button" type="button" aria-label="Refresh support queue" title="Refresh support queue"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 7v5h-5"/><path d="M4 17v-5h5"/><path d="M5.6 9a7 7 0 0 1 11.55-2.6L20 9M4 15l2.85 2.6A7 7 0 0 0 18.4 15"/></svg><span class="sr-only">Refresh support queue</span></button>
+    </div>
   </header>
   <main>
     <div class="op-intro">
-      <div><p class="eyebrow">SUPPORT CONSOLE · MOCK SYSTEMS</p><h1>Support inbox</h1>
+      <div><h1>Support inbox</h1>
         <p>Review live escalations, take ownership, and reply to customers.</p></div>
-      <span id="connectionStatus" class="pill">Not connected</span>
     </div>
     <div id="opError" class="error hidden" role="alert"></div>
 
-    <section class="card escalation-panel" aria-live="polite">
-      <div class="card-head">
-        <div><span class="eyebrow">LIVE HUMAN HANDOFFS · REFRESHES EVERY 5 SECONDS</span><h2>Escalation queue</h2></div>
-        <span id="escalationCount" class="count">0 awaiting review</span>
-      </div>
-      <div class="escalation-table-wrap">
-        <table class="escalation-table">
-          <thead><tr><th>Ticket</th><th>Customer</th><th>Latest message</th><th>Status / owner</th><th>Updated</th></tr></thead>
-          <tbody id="escalationRows"><tr><td colspan="5" class="quiet">Connect to load the queue.</td></tr></tbody>
-        </table>
-      </div>
-    </section>
-
-    <section class="op-layout">
+    <section class="op-layout" aria-label="Support workspace">
       <aside class="inbox card">
         <div class="card-head"><div><span class="eyebrow">ALL CONVERSATIONS</span><h2>Inbox</h2></div>
           <button id="refresh" class="text-button">Refresh ↻</button></div>
+        <label class="inbox-search"><span class="sr-only">Search conversations</span><input id="conversationSearch" type="search" placeholder="Search conversations" autocomplete="off"></label>
+        <div class="inbox-filters" role="group" aria-label="Filter conversations">
+          <button type="button" class="filter-button active" data-inbox-filter="all" aria-pressed="true">All <span id="countAll">0</span></button>
+          <button type="button" class="filter-button" data-inbox-filter="open" aria-pressed="false">Open <span id="countOpen">0</span></button>
+          <button type="button" class="filter-button" data-inbox-filter="escalated" aria-pressed="false">Escalated <span id="countEscalated">0</span></button>
+          <button type="button" class="filter-button" data-inbox-filter="human_owned" aria-pressed="false">Human-owned <span id="countHumanOwned">0</span></button>
+          <button type="button" class="filter-button" data-inbox-filter="resolved" aria-pressed="false">Resolved <span id="countResolved">0</span></button>
+        </div>
         <div id="conversationList" class="conversation-list"><p class="quiet">Connect to load conversations.</p></div>
+        <details class="escalation-panel">
+          <summary><span>Escalation queue</span><span id="escalationCount" class="count">0 awaiting review</span></summary>
+          <p class="quiet">Live human handoffs · refreshes every 5 seconds</p>
+          <div class="escalation-table-wrap"><table class="escalation-table"><thead><tr><th>Ticket</th><th>Customer</th><th>Latest message</th><th>Status / owner</th><th>Updated</th></tr></thead><tbody id="escalationRows"><tr><td colspan="5" class="quiet">Connect to load the queue.</td></tr></tbody></table></div>
+        </details>
         <div class="approval-queue">
           <div class="card-head"><div><span class="eyebrow">HUMAN REVIEW</span><h2>Approvals</h2></div><span id="approvalCount" class="count">0</span></div>
           <div id="approvalList"><p class="quiet">Pending approvals appear here.</p></div>
@@ -61,15 +61,16 @@
               <textarea id="humanReplyText" rows="3" maxlength="2000" required placeholder="Write a customer-facing reply"></textarea>
               <button id="humanReplySend" class="button" type="submit">Send reply</button></form>
           </section>
-          <div class="detail-grid">
-            <section class="card"><div class="card-head"><div><span class="eyebrow">CUSTOMER VIEW</span><h3>Transcript</h3></div></div><div id="detailMessages" class="transcript"></div></section>
-            <section class="card"><div class="card-head"><div><span class="eyebrow">VERIFIED CONTEXT</span><h3>Customer &amp; order</h3></div></div><div id="customerContext"></div></section>
-            <section class="card detail-wide"><div class="card-head"><div><span class="eyebrow">GRAPH EXECUTION</span><h3>Evidence &amp; audit trace</h3></div></div><div id="executionTrace" class="trace-list"></div></section>
-            <section class="card detail-wide"><div class="card-head"><div><span class="eyebrow">MOCK INTEGRATION LOG</span><h3>Recorded calls</h3></div></div><div id="callLog" class="calls"></div></section>
-          </div>
+          <section class="card transcript-card"><div class="card-head"><div><span class="eyebrow">CUSTOMER VIEW</span><h3>Conversation</h3></div></div><div id="detailMessages" class="transcript"></div></section>
+          <details class="card history-card"><summary>Resolution and activity</summary><div class="history-content"><section><span class="eyebrow">AGENT TRACE</span><div id="executionTrace" class="trace-list"></div></section><section><span class="eyebrow">RECORDED INTEGRATION CALLS</span><div id="callLog" class="calls"></div></section></div></details>
         </div>
       </section>
+      <aside id="customerPanel" class="customer-panel card" aria-label="Customer and order details">
+        <div class="card-head"><div><span class="eyebrow">CUSTOMER CONTEXT</span><h2>Profile &amp; order</h2></div></div>
+        <div id="customerContext"><p class="quiet">Select a conversation to view verified customer and order details.</p></div>
+      </aside>
     </section>
+    <a class="sandbox-link" href="/sandbox">Manage mock orders <span aria-hidden="true">→</span></a>
   </main>
 </body>
 </html>

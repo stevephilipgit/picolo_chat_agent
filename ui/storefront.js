@@ -4,17 +4,51 @@
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = String(text); return n; };
   const state = { products: [], category: 'All', conversationId: localStorage.getItem('picolo_active_conversation'),
     token: null, customer: null, status: null, pendingRetry: null, polling: null, selectedProduct: null,
-    cart: [], checkoutRequestId: null, placedOrder: null };
+    cart: [], checkoutRequestId: null, placedOrder: null, checkoutAuthPending: false,
+    accountToken: localStorage.getItem('picolo_account_token'), account: null, accountLoadSeq: 0 };
   const tokenKey = id => `picolo_conversation_token_${id}`;
   const toast = message => { const box = $('#toast'); box.textContent = message; box.classList.remove('hidden'); setTimeout(() => box.classList.add('hidden'), 2600); };
+
+  function setAuthMode(mode) {
+    const register = mode === 'register';
+    const sourceEmail = $(register ? '#accountLoginForm [name="email"]' : '#accountRegisterForm [name="email"]');
+    const targetEmail = $(register ? '#accountRegisterForm [name="email"]' : '#accountLoginForm [name="email"]');
+    if (sourceEmail.value.trim()) targetEmail.value = sourceEmail.value;
+    $('#accountLoginForm').classList.toggle('hidden', register);
+    $('#accountRegisterForm').classList.toggle('hidden', !register);
+    $('#showLoginAccount').classList.toggle('active', !register);
+    $('#showRegisterAccount').classList.toggle('active', register);
+    $('#showLoginAccount').setAttribute('aria-selected', String(!register));
+    $('#showRegisterAccount').setAttribute('aria-selected', String(register));
+    $('#authError').textContent = '';
+  }
+
+  function showCheckoutAccount() {
+    state.checkoutAuthPending = true;
+    $('#accountPanel').classList.add('hidden');
+    $('#authPanel').classList.remove('hidden');
+    setAuthMode('login');
+    $('#authError').textContent = 'Log in or create an account to continue with your bag.';
+    $('#accountLoginForm [name="email"]').focus();
+  }
 
   async function api(path, options = {}, token = state.token) {
     const headers = new Headers(options.headers || {});
     if (options.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
     if (token) headers.set('X-Conversation-Token', token);
+    if (state.accountToken) headers.set('Authorization', `Bearer ${state.accountToken}`);
     const response = await fetch(path, { ...options, headers });
     let body = {};
     try { body = await response.json(); } catch { /* response may be empty */ }
+    if (response.status === 401 && state.accountToken
+        && (path.startsWith('/account/') || path === '/conversations')) {
+      state.accountToken = null; state.account = null;
+      localStorage.removeItem('picolo_account_token'); renderCart();
+      $('#authModeSwitch').classList.remove('hidden'); setAuthMode('login');
+      $('#accountLogout').classList.add('hidden'); $('#accountOrders').replaceChildren();
+      $('#authError').textContent = 'Your sign-in session expired. Log in again; your account and password are unchanged.';
+      $('#authPanel').classList.remove('hidden');
+    }
     if (!response.ok) throw new Error(body.detail || `The request could not be completed (${response.status}).`);
     return body;
   }
@@ -23,6 +57,12 @@
 
   function renderCart() {
     $('#bagCount').textContent = String(state.cart.reduce((sum, item) => sum + item.quantity, 0));
+    const signedIn = Boolean(state.accountToken);
+    $('#checkoutAuthPrompt').classList.toggle('hidden', signedIn);
+    $('#placeOrder').classList.toggle('hidden', !signedIn);
+    $('#checkoutAccount').classList.toggle('hidden', !signedIn);
+    $('#checkoutAccount').textContent = signedIn
+      ? `Ordering as ${state.account?.email || 'your signed-in account'}. Your order will be saved to your account.` : '';
     const contents = $('#cartContents'); contents.replaceChildren();
     $('#checkoutError').textContent = '';
     if (!state.cart.length) {
@@ -108,19 +148,27 @@
   async function placeOrder(event) {
     event.preventDefault();
     if (!state.cart.length) return;
-    const form = new FormData(event.currentTarget);
+    if (!state.accountToken) {
+      $('#checkoutError').textContent = 'Log in or create an account before placing your order.';
+      showCheckoutAccount();
+      return;
+    }
     const button = $('#placeOrder'); button.disabled = true; $('#checkoutError').textContent = '';
     state.checkoutRequestId ||= crypto.randomUUID();
     try {
+      if (!state.account?.email) state.account = await api('/account/profile', {}, null);
+      const customerEmail = state.account.email;
+      const customerName = [state.account.first_name, state.account.last_name].filter(Boolean).join(' ') || customerEmail;
       const result = await api('/checkout', { method: 'POST', headers: { 'Idempotency-Key': state.checkoutRequestId },
-        body: JSON.stringify({ customer_name: String(form.get('customer_name')).trim(),
-          email: String(form.get('email')).trim(),
+        body: JSON.stringify({ customer_name: customerName,
+          email: customerEmail,
           items: state.cart.map(item => ({ product_id: item.product.id, quantity: item.quantity })) }) }, null);
       state.placedOrder = result.order; state.cart = []; state.checkoutRequestId = null; renderCart();
       $('#checkoutForm').classList.add('hidden'); $('#checkoutResult').classList.remove('hidden');
       $('#placedOrderTitle').textContent = `Order #${result.order.id} placed`;
       $('#placedOrderDetail').textContent = `${money(result.order.total_price_cents)} · payment simulated · ${result.order.line_items.map(item => `${item.name} × ${item.quantity}`).join(', ')}`;
       $('#bagCount').textContent = '0';
+      if (state.accountToken) await loadAccountOrders();
     } catch (error) { $('#checkoutError').textContent = error.message; }
     finally { button.disabled = false; }
   }
@@ -129,24 +177,45 @@
     if (!state.placedOrder) return;
     const order = state.placedOrder;
     try {
-      await createConversation({ email: order.email, order_id: order.id });
+      await createConversation(state.accountToken ? { order_id: order.id } : { email: order.email, order_id: order.id });
       $('#cartPanel').classList.add('hidden'); openChat();
       $('#chatInput').placeholder = `Ask Picolo about order #${order.id}`;
       $('#chatInput').focus();
     } catch (error) { $('#checkoutError').textContent = error.message; }
   }
 
-  function openChat() {
+  async function openChat() {
     $('#chatPanel').classList.remove('hidden'); $('#chatLauncher').setAttribute('aria-expanded', 'true');
-    if (!state.conversationId) $('#chatIdentity').classList.remove('hidden');
+    if (state.conversationId && !state.token) await restoreConversation();
+    if (!state.conversationId && state.accountToken) {
+      $('#chatIdentity').classList.add('hidden');
+      try { await createConversation({}); }
+      catch (error) { showChatError(error.message); }
+    } else if (!state.conversationId) $('#chatIdentity').classList.remove('hidden');
     $('#chatClose').focus();
   }
+
+  async function startNewChat() {
+    state.conversationId = null; state.token = null; state.customer = null; state.status = null;
+    localStorage.removeItem('picolo_active_conversation');
+    $('#newChat').classList.add('hidden');
+    $('#chatOrderContext').classList.add('hidden');
+    $('#transcript').replaceChildren(); $('#transcript').classList.add('hidden');
+    $('#chatForm').classList.add('hidden'); $('#chatError').classList.add('hidden');
+    $('#chatIdentity').classList.toggle('hidden', Boolean(state.accountToken));
+    $('#chatIdentityForm').reset();
+    if (!state.accountToken) return;
+    try { await createConversation({}); }
+    catch (error) { showChatError(error.message); }
+  }
+
   function closeChat() { $('#chatPanel').classList.add('hidden'); $('#chatLauncher').setAttribute('aria-expanded', 'false'); $('#chatLauncher').focus(); }
 
   function saveConversation(record, token, customer) {
     state.conversationId = record.id; state.token = token; state.customer = customer || null; state.status = record.status;
     localStorage.setItem('picolo_active_conversation', record.id);
     localStorage.setItem(tokenKey(record.id), token);
+    $('#newChat').classList.remove('hidden');
     if (customer) $('#accountLabel').textContent = customer.first_name || 'My account';
   }
 
@@ -154,8 +223,10 @@
     const box = $('#chatOrderContext'); box.replaceChildren();
     if (!order) { box.classList.add('hidden'); return; }
     box.append(el('strong', '', `Looking at order #${order.id}`));
-    const lineNames = (order.line_items || []).map(item => `${item.name} × ${item.quantity}`).join(', ');
-    box.append(el('span', '', `${order.fulfillment_status || 'Order'} · ${order.tracking_status || 'status available'}${lineNames ? ` · ${lineNames}` : ''}`));
+    const lineNames = (order.line_items || []).map(item => `${item.name} x ${item.quantity}`).join(', ');
+    const cancelled = order.cancelled || order.status === 'cancelled';
+    const status = cancelled ? 'cancelled' : `${order.fulfillment_status || 'Order'} / ${order.tracking_status || 'status available'}`;
+    box.append(el('span', '', `${status}${lineNames ? ` - ${lineNames}` : ''}`));
     box.classList.remove('hidden');
   }
 
@@ -166,7 +237,7 @@
     showOrderContext(result.order_context);
     $('#chatIdentity').classList.add('hidden');
     $('#transcript').classList.remove('hidden'); $('#chatForm').classList.remove('hidden');
-    $('#transcript').replaceChildren();
+    renderTranscript(result.conversation.messages || []);
     return result.conversation;
   }
 
@@ -195,6 +266,7 @@
     if (!state.token) { localStorage.removeItem('picolo_active_conversation'); state.conversationId = null; return false; }
     try {
       const conversation = await api(`/conversations/${encodeURIComponent(state.conversationId)}`);
+      $('#newChat').classList.remove('hidden');
       $('#chatIdentity').classList.add('hidden');
       $('#transcript').classList.remove('hidden'); $('#chatForm').classList.remove('hidden');
       state.status = conversation.status; renderTranscript(conversation.messages); beginPolling(conversation.status);
@@ -274,6 +346,73 @@
     } catch (error) { $('#accountError').textContent = error.message; }
   }
 
+  async function loadAccountOrders() {
+    const box = $('#accountOrders'); box.replaceChildren();
+    if (!state.accountToken) return;
+    const requestId = ++state.accountLoadSeq;
+    try {
+      const [profile, orders] = await Promise.all([api('/account/profile', {}, null), api('/account/orders', {}, null)]);
+      if (requestId !== state.accountLoadSeq || !state.accountToken) return;
+      state.account = profile;
+      renderCart();
+      $('#accountLabel').textContent = profile.first_name || 'My account';
+      $('#authModeSwitch').classList.add('hidden');
+      $('#accountLoginForm').classList.add('hidden'); $('#accountRegisterForm').classList.add('hidden');
+      $('#accountLogout').classList.remove('hidden');
+      box.append(el('h3', '', `${profile.first_name || 'Your'} orders`));
+      if (!orders.length) box.append(el('p', 'quiet', 'No orders yet. Your next order will appear here.'));
+      if (orders.length) {
+        const wrap = el('div', 'account-orders-wrap'); const table = document.createElement('table'); table.className = 'account-orders-table';
+        const head = document.createElement('thead'); const header = document.createElement('tr');
+        ['Order ID', 'Product', 'Quantity', 'Cost', 'Status', 'Support'].forEach(label => { const th = document.createElement('th'); th.textContent = label; header.append(th); });
+        head.append(header); table.append(head); const body = document.createElement('tbody');
+        orders.forEach(order => {
+          const status = String(order.status || order.tracking_status || order.fulfillment_status || 'processing').replaceAll('_', ' ');
+          (order.line_items || []).forEach((item, index) => {
+            const row = document.createElement('tr');
+            [index === 0 ? `#${order.id}` : '', item.name, item.quantity, money(item.price_cents * item.quantity), status].forEach(value => { const td = document.createElement('td'); td.textContent = String(value); row.append(td); });
+            const supportCell = document.createElement('td');
+            if (index === 0) {
+              const support = el('button', 'text-link', 'Ask Picolo'); support.type = 'button';
+              support.addEventListener('click', async () => {
+                try { await createConversation({ order_id: order.id }); $('#authPanel').classList.add('hidden'); await openChat(); }
+                catch (error) { $('#authError').textContent = error.message; }
+              });
+              supportCell.append(support);
+            }
+            row.append(supportCell); body.append(row);
+          });
+        });
+        table.append(body); wrap.append(table); box.append(wrap);
+      }
+    } catch (error) {
+      if (requestId !== state.accountLoadSeq) return;
+      $('#authError').textContent = error.message;
+      if (error.message.includes('session') || error.message.includes('log in')) {
+        state.accountToken = null; localStorage.removeItem('picolo_account_token');
+      }
+    }
+  }
+
+  async function accountAuth(event, mode) {
+    event.preventDefault(); const values = new FormData(event.currentTarget);
+    const payload = { email: String(values.get('email')).trim(), password: String(values.get('password')) };
+    if (mode === 'register') payload.name = String(values.get('name')).trim();
+    $('#authError').textContent = '';
+    try {
+      const result = await api(`/account/${mode}`, { method: 'POST', body: JSON.stringify(payload) }, null);
+      state.accountToken = result.access_token; state.account = result.customer;
+      localStorage.setItem('picolo_account_token', state.accountToken);
+      await loadAccountOrders();
+      if (state.checkoutAuthPending) {
+        state.checkoutAuthPending = false;
+        $('#authPanel').classList.add('hidden');
+        $('#cartPanel').classList.remove('hidden');
+        $('#placeOrder').focus();
+      }
+    } catch (error) { $('#authError').textContent = error.message; }
+  }
+
   async function resumeConversation(id) {
     const token = localStorage.getItem(tokenKey(id));
     if (!token) { toast('Please verify this order again to reopen its support history.'); return; }
@@ -283,6 +422,7 @@
 
   $('#chatLauncher').addEventListener('click', openChat);
   $('#bagButton').addEventListener('click', () => { renderCart(); $('#cartPanel').classList.remove('hidden'); });
+  $('#checkoutSignIn').addEventListener('click', showCheckoutAccount);
   $('#checkoutForm').addEventListener('submit', placeOrder);
   $('#askAboutOrder').addEventListener('click', askAboutPlacedOrder);
   $('#addDetailToBag').addEventListener('click', () => {
@@ -291,10 +431,26 @@
   });
   $('#supportButton').addEventListener('click', openChat); $('#storyChat').addEventListener('click', openChat);
   $('#chatClose').addEventListener('click', closeChat);
-  $('#chatOrders').addEventListener('click', () => { $('#accountPanel').classList.remove('hidden'); loadWorkspace(); });
-  $('#accountButton').addEventListener('click', () => { $('#accountPanel').classList.remove('hidden'); loadWorkspace(); });
-  $('#ordersLink').addEventListener('click', () => { $('#accountPanel').classList.remove('hidden'); loadWorkspace(); });
+  $('#newChat').addEventListener('click', startNewChat);
+  $('#chatOrders').addEventListener('click', () => {
+    if (state.accountToken) { $('#authPanel').classList.remove('hidden'); loadAccountOrders(); }
+    else { $('#accountPanel').classList.remove('hidden'); loadWorkspace(); }
+  });
+  $('#accountButton').addEventListener('click', () => { $('#authPanel').classList.remove('hidden'); loadAccountOrders(); });
+  $('#ordersLink').addEventListener('click', () => {
+    if (state.accountToken) { $('#authPanel').classList.remove('hidden'); loadAccountOrders(); }
+    else { $('#accountPanel').classList.remove('hidden'); loadWorkspace(); }
+  });
   $('#guestForm').addEventListener('submit', event => { event.preventDefault(); verifyGuest(event.currentTarget); });
+  $('#accountLoginForm').addEventListener('submit', event => accountAuth(event, 'login'));
+  $('#accountRegisterForm').addEventListener('submit', event => accountAuth(event, 'register'));
+  $('#showLoginAccount').addEventListener('click', () => setAuthMode('login'));
+  $('#showRegisterAccount').addEventListener('click', () => setAuthMode('register'));
+  $('#accountLogout').addEventListener('click', () => {
+    state.accountToken = null; state.account = null; localStorage.removeItem('picolo_account_token'); renderCart();
+    $('#authModeSwitch').classList.remove('hidden'); setAuthMode('login');
+    $('#accountLogout').classList.add('hidden'); $('#accountOrders').replaceChildren(); $('#accountLabel').textContent = 'Your account';
+  });
   $('#chatIdentityForm').addEventListener('submit', async event => {
     event.preventDefault(); const values = new FormData(event.currentTarget); $('#chatError').classList.add('hidden');
     try { await createConversation({ email: String(values.get('email')).trim(), order_id: Number(values.get('order_id')) }); }
@@ -306,8 +462,10 @@
   $('#askProduct').addEventListener('click', () => { const name = state.selectedProduct?.name || 'that product'; $('#productDialog').classList.add('hidden'); openChat(); $('#chatInput').value = `Could you tell me more about ${name}?`; $('#chatInput').focus(); });
   document.querySelectorAll('[data-close="product"]').forEach(button => button.addEventListener('click', () => $('#productDialog').classList.add('hidden')));
   document.querySelectorAll('[data-close="account"]').forEach(button => button.addEventListener('click', () => $('#accountPanel').classList.add('hidden')));
+  document.querySelectorAll('[data-close="auth"]').forEach(button => button.addEventListener('click', () => $('#authPanel').classList.add('hidden')));
   document.querySelectorAll('[data-close="cart"]').forEach(button => button.addEventListener('click', () => $('#cartPanel').classList.add('hidden')));
   $('#productDialog').addEventListener('click', event => { if (event.target === $('#productDialog')) $('#productDialog').classList.add('hidden'); });
 
-  loadCatalog(); restoreConversation().then(restored => { if (restored) openChat(); else $('#chatIdentity').classList.remove('hidden'); });
+  loadCatalog(); if (state.accountToken) loadAccountOrders();
+  restoreConversation().then(restored => { if (restored) openChat(); else if (!state.accountToken) $('#chatIdentity').classList.remove('hidden'); });
 })();
