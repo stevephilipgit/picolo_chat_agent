@@ -147,11 +147,11 @@ def test_sample2_escalates_when_stub_cannot_verify_requested_order(tmp_path):
         assert state.reply.draft, "Reply draft should exist"
         draft = state.reply.draft
         assert state.decision.resolution == Resolution.escalate
-        assert "reviewing your request" in draft.lower()
+        assert "sorry" in draft.lower() and "review" in draft.lower()
         # Reply should not reveal internal rule IDs or risk flags
         assert "SHIP-" not in draft.upper() or "rule" not in draft.lower(), \
             f"Reply should not reveal rule IDs: {draft}"
-        assert "follow up" in draft.lower()
+        assert "reply to you directly" in draft.lower()
     finally:
         connection.close()
 

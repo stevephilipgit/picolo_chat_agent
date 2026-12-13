@@ -13,6 +13,7 @@ from agent.nodes.ingest import ingest
 from agent.nodes.investigate import InvestigationLimitError, investigate
 from agent.nodes.guardrail import guardrail
 from agent.nodes.policy import policy
+from agent.nodes.policy import _shipping_address_confirmed
 from agent.nodes.reply import SAFE_REPLY_TEMPLATE, reply
 from agent.nodes.services import NodeServices
 from agent.schemas import Customer, Decision, Fulfillment, Order, Ticket, TrackingInfo, Resolution
@@ -233,9 +234,56 @@ def test_policy_node_uses_current_evidence_and_audits():
     )
     current = state().model_copy(update={"evidence":evidence, "identity":IdentityEvidence(verified=True, reason="matched")})
     result = policy(current, NOW)
-    assert result["policy_result"].resolution == Resolution.replace
-    assert result["policy_result"].auto_approvable is True
+    assert result["policy_result"].resolution == Resolution.reply_only
+    assert result["policy_result"].rule_ids == ["SHIP-5"]
     assert result["audit"][-1].node == "policy"
+
+
+def test_policy_node_requires_customer_confirmation_after_address_prompt():
+    order = Order(id=1041, customer_id=20, email="customer20@example.com",
+                  created_at=NOW-timedelta(days=8), total_price="75.00", financial_status="paid",
+                  fulfillment_status="fulfilled")
+    evidence = EvidenceBundle(
+        orders=[EvidenceFact(source_ref="shopify:/orders/1041", value={
+            **order.model_dump(mode="json"), "total_price_cents": 7500,
+        })],
+        tracking=EvidenceFact(source_ref="carrier:/tracking/MOCK1041", value={
+            "status": "stuck", "events": [{"timestamp": (NOW-timedelta(days=8)).isoformat()}],
+        }),
+    )
+    current = state().model_copy(update={
+        "classification": state().classification.model_copy(update={"intents": ["replace"], "order_id": 1041}),
+        "identity": IdentityEvidence(verified=True, reason="matched"),
+        "evidence": evidence,
+        "ticket": state().ticket.model_copy(update={"raw": {
+            "id": 5020, "customer_id": 20, "email": "customer20@example.com", "order_id": 1041,
+            "messages": [
+                {"from": "support", "body": "Please confirm the shipping address on file."},
+                {"from": "customer", "body": "Yes, that address is correct."},
+            ],
+        }}),
+    })
+    result = policy(current, NOW)["policy_result"]
+    assert result.resolution == Resolution.replace
+    assert result.auto_approvable is True
+
+
+@pytest.mark.parametrize("answer", [
+    "No, that address is wrong.",
+    "Yes, but I need to change my address.",
+    "I am not sure.",
+])
+def test_address_confirmation_rejects_negative_or_ambiguous_answers(answer):
+    ticket = {"messages": [
+        {"from": "support", "body": "Please confirm the shipping address on file."},
+        {"from": "customer", "body": answer},
+    ]}
+    assert _shipping_address_confirmed(ticket) is False
+
+
+def test_address_confirmation_requires_prior_support_question():
+    ticket = {"messages": [{"from": "customer", "body": "Yes, that address is correct."}]}
+    assert _shipping_address_confirmed(ticket) is False
 
 
 def test_decider_cannot_upgrade_policy_to_refund():
@@ -264,6 +312,50 @@ def test_reply_only_resolution_passes_guardrail_without_a_commerce_write():
     assert result["guardrail"].passed is True
     assert result["guardrail"].needs_human is False
     assert result["guardrail"].idempotency_key is None
+
+
+def test_reply_uses_address_confirmation_prompt_without_llm():
+    current = state().model_copy(update={
+        "policy_result": PolicyResult(
+            resolution=Resolution.reply_only, rule_ids=["SHIP-2"],
+            reasons=["Confirm the shipping address."], auto_approvable=False,
+            risk_flags=["address_confirmation_required"],
+        ),
+        "decision": Decision(resolution=Resolution.reply_only, confidence=0.0),
+    })
+    result = reply(current, services(FakeLLM()))["reply"]
+    assert "please confirm" in result.draft.lower()
+    assert result.linter_passed is True
+
+
+def test_reply_explains_return_receipt_requirement_without_claiming_refund():
+    current = state().model_copy(update={
+        "policy_result": PolicyResult(
+            resolution=Resolution.reply_only, rule_ids=["REF-8"],
+            reasons=["Return is not received."], auto_approvable=False,
+            risk_flags=["return_not_received"],
+        ),
+        "decision": Decision(resolution=Resolution.reply_only, confidence=0.0),
+    })
+    result = reply(current, services(FakeLLM()))["reply"]
+    assert "not show" in result.draft.lower()
+    assert "after the return is received" in result.draft.lower()
+    assert "refund has been issued" not in result.draft.lower()
+    assert result.linter_passed is True
+
+
+def test_model_confidence_never_gates_policy_approved_action():
+    current = state().model_copy(update={
+        "identity": IdentityEvidence(verified=True, reason="matched"),
+        "evidence": EvidenceBundle(orders=[EvidenceFact(source_ref="shopify:/orders/1041", value={
+            "id": 1041, "total_price_cents": 7500,
+        })]),
+        "policy_result": PolicyResult(resolution=Resolution.refund, rule_ids=["REF-5"],
+                                       reasons=["Return received."], auto_approvable=True),
+        "decision": Decision(resolution=Resolution.refund, confidence=0.0),
+    })
+    result = guardrail(current)["guardrail"]
+    assert result.passed is True
 
 
 def test_only_act_node_imports_write_tools():
