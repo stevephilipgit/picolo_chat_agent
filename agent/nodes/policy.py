@@ -1,8 +1,10 @@
 from datetime import datetime
 from decimal import Decimal
+import re
 from typing import Any
 
 from agent.nodes.common import audited
+from agent.evidence_rules import count_prior_contacts, detect_conflicts, match_faq
 from agent.policy_engine import PolicyEvidence, evaluate_policy
 from agent.state import AgentState
 
@@ -28,6 +30,38 @@ def _days_since(events: list[dict[str, Any]], now: datetime) -> int | None:
     return max(0, (now - latest).days)
 
 
+_ADDRESS_CONFIRMATION_ASK = re.compile(
+    r"(?:confirm|verify).{0,60}(?:shipping )?address|address.{0,60}(?:correct|confirm|verify)", re.I,
+)
+_ADDRESS_CONFIRMATION_NO = re.compile(
+    r"\b(?:not|isn't|isnt|wrong|incorrect|change|new|different|update)\b", re.I,
+)
+_ADDRESS_CONFIRMATION_YES = re.compile(
+    r"^\s*(?:yes|yeah|yep|correct|confirmed|same address|that's correct|that is correct|looks right)\b",
+    re.I,
+)
+
+
+def _shipping_address_confirmed(ticket: dict[str, Any]) -> bool:
+    """Accept only a clear customer affirmation after support asked about the address."""
+    messages = ticket.get("messages", [])
+    if not isinstance(messages, list):
+        return False
+    last_customer = next((index for index in range(len(messages) - 1, -1, -1)
+                          if isinstance(messages[index], dict)
+                          and messages[index].get("from") == "customer"), None)
+    if last_customer is None:
+        return False
+    response = str(messages[last_customer].get("body") or "").strip()
+    if not _ADDRESS_CONFIRMATION_YES.search(response) or _ADDRESS_CONFIRMATION_NO.search(response):
+        return False
+    previous_support = next((messages[index] for index in range(last_customer - 1, -1, -1)
+                             if isinstance(messages[index], dict)
+                             and messages[index].get("from") == "support"), None)
+    prompt = str((previous_support or {}).get("body") or "")
+    return bool(_ADDRESS_CONFIRMATION_ASK.search(prompt))
+
+
 def policy(state: AgentState, now: datetime) -> dict:
     order_id = state.classification.order_id or state.evidence.resolved_order_id
     order = next((fact.value for fact in state.evidence.orders
@@ -35,6 +69,12 @@ def policy(state: AgentState, now: datetime) -> dict:
     customer = _fact_value(state.evidence.customer)
     tracking = _fact_value(state.evidence.tracking)
     tickets = [_fact_value(fact) or {} for fact in state.evidence.past_tickets]
+    conflicts = detect_conflicts(
+        order or {},
+        tracking,
+        raw_ticket_order_id=state.ticket.raw.get("order_id"),
+        classified_order_id=state.classification.order_id,
+    )
     if order is None:
         evidence = PolicyEvidence(
             ticket_email=state.ticket.normalized.email,
@@ -44,6 +84,7 @@ def policy(state: AgentState, now: datetime) -> dict:
             requested_refund_cents=state.ticket.raw.get("requested_refund_cents"),
             legal_threat=bool(state.ticket.raw.get("legal_threat")),
             required_unknowns=["order"],
+            conflicts=conflicts,
         )
     else:
         try:
@@ -52,11 +93,10 @@ def policy(state: AgentState, now: datetime) -> dict:
                 cents = int(Decimal(str(order["total_price"])) * 100)
         except (KeyError, ValueError, TypeError):
             cents = None
-        messages = state.ticket.raw.get("messages", [])
-        prior_contacts = sum(1 for item in messages[:-1] if item.get("from") == "support")
-        for past in tickets:
-            if past.get("id") != state.ticket.raw.get("id") and past.get("order_id") == order_id:
-                prior_contacts += sum(1 for item in past.get("messages", []) if item.get("from") == "support")
+        prior_contacts = count_prior_contacts(state.ticket.raw, tickets, order_id)
+        faq_supported, _, faq_answer = match_faq(
+            state.evidence.policy_chunks, state.ticket.normalized.body,
+        )
         events = (tracking or {}).get("events", [])
         evidence = PolicyEvidence(
             ticket_email=state.ticket.normalized.email,
@@ -78,6 +118,9 @@ def policy(state: AgentState, now: datetime) -> dict:
             exchange_original_packaging=order.get("exchange_original_packaging"),
             item_unused=order.get("item_unused"),
             original_packaging=order.get("original_packaging"),
+            shipping_address_confirmed=_shipping_address_confirmed(state.ticket.raw),
+            return_received=order.get("return_received"),
+            conflicts=conflicts,
             gift_order=bool(order.get("gift_order", False)),
             promotion_eligible=order.get("promotion_eligible"),
             promotion_applied=order.get("promotion_applied"),
@@ -86,7 +129,8 @@ def policy(state: AgentState, now: datetime) -> dict:
             legal_threat=bool(state.ticket.raw.get("legal_threat")),
             subscription_active=order.get("subscription_active"),
             vip_tier=(customer or {}).get("vip_tier"),
-            product_faq_supported=any(chunk.rule_id == "FAQ-1" for chunk in state.evidence.policy_chunks),
+            product_faq_supported=faq_supported,
+            product_faq_answer=faq_answer,
         )
     classification = state.classification.model_copy(update={"order_id": order_id})
     result = evaluate_policy(evidence, classification, now=now)
